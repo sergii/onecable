@@ -93,12 +93,14 @@ try {
   for(let i=1;i<=count;i+=BATCH){
     for(let j=i;j<=count&&j<i+BATCH;j++) connect(j);
     await waitFor(()=>clients.every(c=>c.confirmed),"connect batch "+i);
+    if(count>=10000 && (i-1)%1000===0) console.log("RAILS_BENCH_PROGRESS connect "+clients.length);
   }
   const connectMs=performance.now()-started;
   const actionStart=performance.now();
   for(let i=0;i<clients.length;i+=BATCH){
     for(let j=i;j<clients.length&&j<i+BATCH;j++) perform(clients[j],j);
     await waitFor(()=>clients.slice(0,Math.min(i+BATCH,clients.length)).every(c=>c.acted),"action batch "+i);
+    if(count>=10000 && i%1000===0) console.log("RAILS_BENCH_PROGRESS action "+Math.min(i+BATCH,clients.length));
   }
   const actionMs=performance.now()-actionStart;
   await publish(-1);

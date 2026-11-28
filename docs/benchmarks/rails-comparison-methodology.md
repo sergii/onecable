@@ -27,3 +27,7 @@ These are one-shot revision 1 observations, not comparable with later revisions.
 ## Verified revision 3
 
 Run #43 passed all 12 trials. See [real Rails comparison report](2026-11-28-real-rails-comparison.md) and raw results. Do not pool with prior revisions.
+
+## 10k authenticated workload
+
+The dedicated [Rails 10k workflow](../../.github/workflows/rails-10k.yml) runs three rotated trials per engine with 10,000 Alice subscribers plus one isolated Bob connection, 20 measured broadcasts, 6s hold and identical batch-of-eight admission/actions. It uses the exact Redis and AnyCable image digests from run #43. The host and Docker nofile limits are checked/raised for 10k sockets; progress markers expose admission and action phases. Same fixture, release executable, CPU affinity and publisher measurement as revision 3. Expected total: 1.8 million measured broadcast deliveries, excluding warmups. The 1k repeated test is now gated by workflow_dispatch or rails-benchmark-full label; ordinary PR CI retains 100-subscriber smoke. Dedicated 10k CI triggers on this workflow file change in the feature branch and is manually runnable once present on the default branch. Runner hardware and sampled RSS still limit comparability; do not infer max throughput or production capacity. No 10k results yet.

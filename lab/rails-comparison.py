@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Run real Rails variants on the same Linux host; report per-component RSS and CPU."""
-import argparse, json, os, pathlib, secrets, signal, socket, statistics, subprocess, time, threading
+import argparse, json, os, pathlib, resource, secrets, signal, socket, statistics, subprocess, time, threading
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 OUT = ROOT / "benchmark-results" / "rails"
@@ -11,6 +11,15 @@ ARGS.add_argument("--rounds", type=int, default=20)
 ARGS.add_argument("--hold", type=int, default=6)
 ARGS.add_argument("--repeats", type=int, default=1)
 args = ARGS.parse_args()
+# All host processes inherit the same raised descriptor limit.
+soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
+required = max(args.counts) * 2 + 1024
+if hard != resource.RLIM_INFINITY and hard < required:
+    raise SystemExit(f"Insufficient hard file-descriptor limit: {hard}, need {required}")
+target = max(required, soft) if soft != resource.RLIM_INFINITY else soft
+resource.setrlimit(resource.RLIMIT_NOFILE, (target, hard))
+redis_image = os.environ.get("RAILS_BENCH_REDIS_IMAGE", "redis:7.4-alpine")
+anycable_image = os.environ.get("RAILS_BENCH_ANYCABLE_IMAGE", "anycable/anycable-go:1.6")
 cores = sorted(os.sched_getaffinity(0))
 server_cores = cores[:2]
 client_cores = cores[2:] or cores
@@ -45,6 +54,7 @@ def rm(name):
     subprocess.run(["docker","rm","-f",name],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
 def trial(engine,count,repeat):
     name=f"rails-{engine}-{count}-{repeat}"
+    print("RAILS_COMPARISON_START "+json.dumps({"engine":engine,"count":count,"repeat":repeat}),flush=True)
     env=dict(os.environ, RAILS_ENV="test", REFERENCE_ENGINE="native" if engine=="native" else "rpc",
         REFERENCE_BENCHMARK="1",REFERENCE_SECRET_KEY_BASE=secrets.token_hex(64),
         REFERENCE_EVENTS_PATH=str(OUT/(name+".events")),ANYCABLE_REDIS_URL="redis://127.0.0.1:6379",
@@ -60,7 +70,7 @@ def trial(engine,count,repeat):
     log_path=OUT/(name+".log")
     try:
         rm("onecable-rails-broker");rm("onecable-rails-anycable")
-        cmd("docker","run","-d","--name","onecable-rails-broker","--network","host","--cpuset-cpus",affinity,"redis:7.4-alpine","redis-server","--bind","127.0.0.1","--save","","--appendonly","no")
+        cmd("docker","run","-d","--name","onecable-rails-broker","--network","host","--cpuset-cpus",affinity,"--ulimit",f"nofile={required}:{required}",redis_image,"redis-server","--bind","127.0.0.1","--save","","--appendonly","no")
         ready(6379);pids["broker"]=docker_pid("onecable-rails-broker")
         with log_path.open("w") as log:
             if engine=="native":
@@ -78,7 +88,7 @@ def trial(engine,count,repeat):
                     cmd("docker","run","-d","--name","onecable-rails-anycable","--network","host","--cpuset-cpus",affinity,
                         "-e","ANYCABLE_HOST=127.0.0.1","-e","ANYCABLE_PORT=8082","-e","ANYCABLE_RPC_HOST=127.0.0.1:50051",
                         "-e","ANYCABLE_BROADCAST_ADAPTER=redis","-e","ANYCABLE_REDIS_URL=redis://127.0.0.1:6379",
-                        "-e","ANYCABLE_ALLOWED_ORIGINS=localhost","anycable/anycable-go:1.6")
+                        "-e","ANYCABLE_ALLOWED_ORIGINS=localhost","--ulimit",f"nofile={required}:{required}",anycable_image)
                     ready(8082);pids["transport"]=docker_pid("onecable-rails-anycable")
             p=subprocess.Popen(["taskset","-c",client_affinity,"node","lab/rails-workload.mjs","ws://127.0.0.1:8082/cable",str(count),str(args.rounds),str(args.hold),affinity],cwd=ROOT,env=env,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=log,text=True,start_new_session=True)
             processes.append(p);result=None;before=None;after=None
@@ -109,7 +119,8 @@ def trial(engine,count,repeat):
                 total_publish_cpu_seconds=sum(v["publish_cpu_seconds"] for v in servers.values()),
                 full_hold_rss_bytes=sum(v["hold_rss_bytes"] for v in component.values()),
                 full_publish_cpu_seconds=sum(v["publish_cpu_seconds"] for v in component.values()),
-                server_cores=server_cores,client_cores=client_cores)
+                server_cores=server_cores,client_cores=client_cores,
+                nofile_required=required,redis_image=redis_image,anycable_image=anycable_image)
             (OUT/(name+".json")).write_text(json.dumps(result,indent=2))
             print("RAILS_COMPARISON_RESULT "+json.dumps(result),flush=True)
     finally:

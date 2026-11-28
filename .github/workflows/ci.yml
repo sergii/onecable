@@ -641,7 +641,7 @@ jobs:
       - name: Compare real authenticated Rails workloads
         run: python3 lab/rails-comparison.py --counts 100 --rounds 20 --hold 6 --repeats 1
       - name: Repeat 1k workload with rotated engine order
-        if: success()
+        if: success() && (github.event_name == 'workflow_dispatch' || contains(github.event.pull_request.labels.*.name, 'rails-benchmark-full'))
         run: python3 lab/rails-comparison.py --counts 1000 --rounds 20 --hold 6 --repeats 3
       - uses: actions/upload-artifact@v4
         if: always()
