@@ -1,0 +1,94 @@
+use futures_util::{SinkExt, StreamExt};
+use serde_json::{json, Value};
+use tokio::{net::TcpStream, time::{timeout, Duration}};
+use tokio_tungstenite::{
+    connect_async,
+    tungstenite::{client::IntoClientRequest, Message},
+    MaybeTlsStream, WebSocketStream,
+};
+
+type Client = WebSocketStream<MaybeTlsStream<TcpStream>>;
+
+async fn start() -> (String, tokio::task::JoinHandle<()>) {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let task = tokio::spawn(async move {
+        axum::serve(listener, onecable::server::app()).await.unwrap();
+    });
+    (format!("ws://{address}/cable"), task)
+}
+
+async fn connect(url: &str) -> Client {
+    let mut request = url.into_client_request().unwrap();
+    request.headers_mut().insert("Sec-WebSocket-Protocol", "actioncable-v1-json".parse().unwrap());
+    let (mut client, response) = connect_async(request).await.unwrap();
+    assert_eq!(response.headers()["Sec-WebSocket-Protocol"], "actioncable-v1-json");
+    assert_eq!(receive(&mut client).await, json!({"type":"welcome"}));
+    client
+}
+
+async fn transmit(client: &mut Client, value: Value) {
+    timeout(Duration::from_secs(2), client.send(Message::Text(value.to_string().into())))
+        .await.unwrap().unwrap();
+}
+
+async fn receive(client: &mut Client) -> Value {
+    let message = timeout(Duration::from_secs(5), client.next()).await.unwrap().unwrap().unwrap();
+    serde_json::from_str(message.to_text().unwrap()).unwrap()
+}
+
+async fn subscribe(client: &mut Client, id: &str) {
+    transmit(client, json!({"command":"subscribe","identifier":id})).await;
+    assert_eq!(receive(client).await, json!({"type":"confirm_subscription","identifier":id}));
+}
+
+#[tokio::test]
+async fn room_fanout_and_unsubscribe() {
+    let (url, task) = start().await;
+    let mut a = connect(&url).await;
+    let mut b = connect(&url).await;
+    let mut c = connect(&url).await;
+    let room = r#"{"channel":"DemoChannel","room":"a"}"#;
+    let other = r#"{"channel":"DemoChannel","room":"b"}"#;
+    subscribe(&mut a, room).await;
+    subscribe(&mut b, room).await;
+    subscribe(&mut c, other).await;
+    let speak = json!({"command":"message","identifier":room,"data":"{\"action\":\"speak\",\"text\":\"hello\"}"});
+    transmit(&mut a, speak.clone()).await;
+    let expected = json!({"identifier":room,"message":{"text":"hello"}});
+    assert_eq!(receive(&mut a).await, expected);
+    assert_eq!(receive(&mut b).await, expected);
+    assert!(timeout(Duration::from_millis(150), c.next()).await.is_err());
+
+    transmit(&mut b, json!({"command":"unsubscribe","identifier":room})).await;
+    // A confirmation on the same socket proves the unsubscribe was processed.
+    subscribe(&mut b, other).await;
+    transmit(&mut a, speak).await;
+    assert_eq!(receive(&mut a).await, expected);
+    assert!(timeout(Duration::from_millis(150), b.next()).await.is_err());
+    task.abort();
+}
+
+#[tokio::test]
+async fn rejects_unknown_channel_and_sends_heartbeat() {
+    let (url, task) = start().await;
+    let mut client = connect(&url).await;
+    let id = r#"{"channel":"PrivateChannel","room":"a"}"#;
+    transmit(&mut client, json!({"command":"subscribe","identifier":id})).await;
+    assert_eq!(receive(&mut client).await, json!({"type":"reject_subscription","identifier":id}));
+    let heartbeat = receive(&mut client).await;
+    assert_eq!(heartbeat["type"], "ping");
+    assert!(heartbeat["message"].is_u64());
+    task.abort();
+}
+
+#[tokio::test]
+async fn rejects_unsupported_protocol_and_foreign_origin() {
+    let (url, task) = start().await;
+    assert!(connect_async(url.as_str()).await.is_err());
+    let mut request = url.as_str().into_client_request().unwrap();
+    request.headers_mut().insert("Sec-WebSocket-Protocol", "actioncable-v1-json".parse().unwrap());
+    request.headers_mut().insert("Origin", "https://foreign.example".parse().unwrap());
+    assert!(connect_async(request).await.is_err());
+    task.abort();
+}

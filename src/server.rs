@@ -1,0 +1,170 @@
+use std::{
+    collections::HashMap,
+    time::{Duration, SystemTime, UNIX_EPOCH},
+};
+
+use axum::{
+    extract::{
+        ws::{Message, WebSocket, WebSocketUpgrade},
+        State,
+    },
+    http::{header, HeaderMap, StatusCode},
+    response::{IntoResponse, Response},
+    routing::get,
+    Router,
+};
+use serde_json::{json, Value};
+use tokio::sync::broadcast;
+
+use crate::protocol::{self, Command};
+
+const MAX_SUBSCRIPTIONS: usize = 64;
+const MAX_FRAME_BYTES: usize = 16 * 1024;
+const SEND_TIMEOUT: Duration = Duration::from_secs(5);
+
+#[derive(Clone, Debug)]
+struct Event {
+    room: String,
+    payload: Value,
+}
+
+#[derive(Clone)]
+struct AppState {
+    events: broadcast::Sender<Event>,
+}
+
+pub fn app() -> Router {
+    let (events, _) = broadcast::channel(256);
+    Router::new()
+        .route("/healthz", get(|| async { "ok" }))
+        .route("/cable", get(upgrade))
+        .with_state(AppState { events })
+}
+
+fn allowed_origin(headers: &HeaderMap) -> bool {
+    match headers.get(header::ORIGIN) {
+        None => true, // Local command-line clients do not send an Origin.
+        Some(value) => matches!(
+            value.to_str(),
+            Ok("http://localhost:3000" | "http://127.0.0.1:3000" | "http://localhost:8080" | "http://127.0.0.1:8080")
+        ),
+    }
+}
+
+async fn upgrade(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    ws: WebSocketUpgrade,
+) -> Response {
+    if !allowed_origin(&headers) {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    let supported = headers
+        .get(header::SEC_WEBSOCKET_PROTOCOL)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|v| v.split(',').any(|p| p.trim() == protocol::SUBPROTOCOL));
+    if !supported {
+        return StatusCode::BAD_REQUEST.into_response();
+    }
+
+    ws.protocols([protocol::SUBPROTOCOL])
+        .max_message_size(MAX_FRAME_BYTES)
+        .max_frame_size(MAX_FRAME_BYTES)
+        .on_upgrade(move |socket| connection(socket, state))
+}
+
+async fn send(socket: &mut WebSocket, value: Value) -> bool {
+    matches!(
+        tokio::time::timeout(
+            SEND_TIMEOUT,
+            socket.send(Message::Text(value.to_string().into()))
+        )
+        .await,
+        Ok(Ok(()))
+    )
+}
+
+async fn connection(mut socket: WebSocket, state: AppState) {
+    let mut events = state.events.subscribe();
+    let mut subscriptions: HashMap<String, String> = HashMap::new();
+    if !send(&mut socket, protocol::welcome()).await {
+        return;
+    }
+    let mut heartbeat = tokio::time::interval_at(
+        tokio::time::Instant::now() + Duration::from_secs(3),
+        Duration::from_secs(3),
+    );
+    heartbeat.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+
+    loop {
+        tokio::select! {
+            _ = heartbeat.tick() => {
+                let epoch = SystemTime::now().duration_since(UNIX_EPOCH)
+                    .unwrap_or_default().as_secs();
+                if !send(&mut socket, protocol::ping(epoch)).await { break; }
+            }
+            incoming = socket.recv() => {
+                match incoming {
+                    Some(Ok(Message::Text(raw))) => {
+                        let Ok(command) = serde_json::from_str::<Command>(&raw) else {
+                            continue;
+                        };
+                        match command {
+                            Command::Subscribe { identifier } => {
+                                let response = if subscriptions.contains_key(&identifier) {
+                                    protocol::confirm(&identifier)
+                                } else if subscriptions.len() < MAX_SUBSCRIPTIONS {
+                                    match protocol::demo_room(&identifier) {
+                                        Some(room) => {
+                                            subscriptions.insert(identifier.clone(), room);
+                                            protocol::confirm(&identifier)
+                                        }
+                                        None => protocol::reject(&identifier),
+                                    }
+                                } else {
+                                    protocol::reject(&identifier)
+                                };
+                                if !send(&mut socket, response).await { break; }
+                            }
+                            Command::Unsubscribe { identifier } => {
+                                subscriptions.remove(&identifier);
+                            }
+                            Command::Message { identifier, data } => {
+                                if let (Some(room), Ok(payload)) =
+                                    (subscriptions.get(&identifier), serde_json::from_str::<Value>(&data))
+                                {
+                                    if payload.get("action").and_then(Value::as_str) == Some("speak") {
+                                        let _ = state.events.send(Event {
+                                            room: room.clone(),
+                                            payload: json!({"text": payload.get("text").cloned().unwrap_or(Value::Null)}),
+                                        });
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    Some(Ok(Message::Close(_))) | Some(Err(_)) | None => break,
+                    Some(Ok(_)) => {}
+                }
+            }
+            event = events.recv() => {
+                match event {
+                    Ok(event) => {
+                        for (identifier, room) in &subscriptions {
+                            if room == &event.room
+                                && !send(&mut socket, protocol::delivery(identifier, &event.payload)).await
+                            {
+                                return;
+                            }
+                        }
+                    }
+                    Err(broadcast::error::RecvError::Lagged(_)) => {
+                        let _ = send(&mut socket, protocol::disconnect("server_restart")).await;
+                        break;
+                    }
+                    Err(broadcast::error::RecvError::Closed) => break,
+                }
+            }
+        }
+    }
+}
