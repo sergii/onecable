@@ -461,8 +461,6 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - name: Install protobuf compiler
         run: sudo apt-get update && sudo apt-get install -y protobuf-compiler
-      - name: Resolve newly added Redis dependencies (temporary bootstrap)
-        run: cargo check --manifest-path crates/onecable-grpc/Cargo.toml --all-targets
       - name: Test RPC adapter with locked dependencies
         run: cargo test --locked --manifest-path crates/onecable-grpc/Cargo.toml
       - name: Record resolved lockfile for review
@@ -498,8 +496,6 @@ jobs:
         working-directory: examples/rails-reference
         run: |
           bundle install
-      - name: Resolve newly added Redis dependencies (temporary bootstrap)
-        run: cargo check --manifest-path crates/onecable-grpc/Cargo.toml --all-targets
       - name: Start real Rails RPC server
         run: |
           mkdir -p examples/rails-reference/tmp
@@ -520,7 +516,7 @@ jobs:
         if: success()
         run: |
           python3 -m venv "$RUNNER_TEMP/onecable-browser"
-          "$RUNNER_TEMP/onecable-browser/bin/pip" install playwright==1.51.1
+          "$RUNNER_TEMP/onecable-browser/bin/pip" install playwright==1.51.0
           "$RUNNER_TEMP/onecable-browser/bin/playwright" install --with-deps chromium
       - name: Test official Action Cable client in Chromium
         if: success()
@@ -588,8 +584,6 @@ jobs:
       - name: Resolve fixture gems (temporary bootstrap)
         working-directory: examples/rails-reference
         run: bundle install
-      - name: Resolve Rust dependencies (temporary bootstrap)
-        run: cargo check --manifest-path crates/onecable-grpc/Cargo.toml --all-targets
       - name: Set shared local Turbo fixture key
         run: echo "REFERENCE_SECRET_KEY_BASE=$(ruby -rsecurerandom -e 'puts SecureRandom.hex(64)')" >> "$GITHUB_ENV"
       - name: Start real Rails RPC server
@@ -611,7 +605,7 @@ jobs:
         if: success()
         run: |
           python3 -m venv "$RUNNER_TEMP/onecable-browser"
-          "$RUNNER_TEMP/onecable-browser/bin/pip" install playwright==1.51.1
+          "$RUNNER_TEMP/onecable-browser/bin/pip" install playwright==1.51.0
           "$RUNNER_TEMP/onecable-browser/bin/playwright" install --with-deps chromium
       - name: Live Rails Turbo dashboard
         if: success()

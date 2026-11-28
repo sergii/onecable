@@ -61,3 +61,5 @@ Added an optional local Redis Pub/Sub ingress (AnyCable publication format) and 
 Added signed Turbo Streams wire conformance on both Redis and Valkey. The real Turbo gem signs and publishes; a custom private channel demonstrates explicit user ownership in addition to signature validation. Browser Turbo DOM rendering remains a follow-up. Broker and browser CI were still queued at this snapshot.
 
 Added a stateless local Rails Orders Dashboard, with real ERB/Turbo source elements, controller broadcasts and Playwright DOM conformance for eight actions. Test matrix is gated on broker and signed-stream tests. No core Rust changes. Browser results and dependency locks remain pending.
+
+Run #35 reconfirmed direct Rails RPC and WebSocket tests with frozen locks. Browser installation failed before tests because Python playwright 1.51.1 is unavailable in the index; pinned available 1.51.0 in both browser jobs. Run #37 grpc-adapter job 140840628898 passed Redis decoder and gRPC round-trip tests. Committed its actual updated Cargo.lock and restored locked Rust CI. Ruby lock still pending Puma/Turbo fixture resolution; no broker or browser success claim yet.
