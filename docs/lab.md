@@ -104,3 +104,11 @@ The separate allocator-lab Docker target contains Debian glibc, jemalloc and mim
 All allocator trials use the validated indexed router, shared delivery and 4 KiB read buffer, not experimental compact queues. Three rotated 10k trials and one 50k trial per allocator record hold/peak RSS, cgroup usage, publication latency and CPU where available, and 30 seconds of post-close samples. Post-close retained RSS is not evidence of a leak; allocator caches and OS memory reclamation differ. No new allocator is selected until results are reviewed. Heavy historical jobs, including compact-router, remain available via manual dispatch or benchmark-full label.
 
 The allocator image uses the Debian Bookworm `libjemalloc2` and `libmimalloc2.0` packages. Package names and library SONAMEs are distinct; verify both via dpkg and process maps. Reference: https://packages.debian.org/bookworm/libmimalloc2.0 and https://packages.debian.org/bookworm/amd64/libmimalloc2.0/filelist.
+
+## WebSocket write-buffer threshold experiment
+
+ONECABLE_WRITE_BUFFER_BYTES is an optional override (0..131072). An empty value preserves the upstream default (128 KiB); 0 requests eager writes; 4096 selects a 4 KiB target. Unlike the eagerly allocated read buffer, write_buffer_size is a flush threshold, not a fixed per-socket allocation or message-size limit. The current send path awaits socket.send for each message, which flushes the buffer; a large benefit is therefore not assumed. This experiment intentionally does not change max_write_buffer_size, frame size, delivery queue capacity, allocator, routing or the read buffer. See https://docs.rs/axum/latest/axum/extract/ws/struct.WebSocketUpgrade.html and https://docs.rs/tungstenite/latest/tungstenite/protocol/struct.WebSocketConfig.html.
+
+    python3 lab/benchmark.py --suite write-buffer --counts 10000 --rooms 1 --repeats 3 --hold 10 --rounds 20 --payload-bytes 1024 --batch-size 100 --warmup
+
+Three rotated repetitions per threshold compare RSS, sampled peak, publication CPU and latency. Regression tests verify 12 KiB ordered messages with every supported experimental threshold. Default remains unchanged until measured. The allocator suite remains manually selectable; its corrected prior run is independent of this experiment.

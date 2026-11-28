@@ -27,6 +27,7 @@ const SEND_TIMEOUT: Duration = Duration::from_secs(5);
 struct AppState {
     events: Bus,
     read_buffer_size: Option<usize>,
+    write_buffer_size: Option<usize>,
     delivery_mode: DeliveryMode,
 }
 
@@ -43,13 +44,17 @@ pub fn app_with_config(read_buffer_size: Option<usize>, routing_mode: RoutingMod
 }
 
 pub fn app_with_delivery(read_buffer_size: Option<usize>, routing_mode: RoutingMode, delivery_mode: DeliveryMode) -> Router {
+    app_with_buffers(read_buffer_size, None, routing_mode, delivery_mode)
+}
+
+pub fn app_with_buffers(read_buffer_size: Option<usize>, write_buffer_size: Option<usize>, routing_mode: RoutingMode, delivery_mode: DeliveryMode) -> Router {
     let events = Bus::new(routing_mode);
     Router::new()
         .route("/healthz", get(|| async { "ok" }))
         .route("/cable", get(upgrade))
         .route("/_broadcast", post(publish))
         .route("/playground", get(|| async { Html(include_str!("../assets/playground.html")) }))
-        .with_state(AppState { events, read_buffer_size, delivery_mode })
+        .with_state(AppState { events, read_buffer_size, write_buffer_size, delivery_mode })
 }
 
 fn allowed_origin(headers: &HeaderMap) -> bool {
@@ -89,6 +94,10 @@ async fn upgrade(
     }
 
     let ws = ws.read_buffer_size(state.read_buffer_size.unwrap_or(DEFAULT_READ_BUFFER_BYTES));
+    let ws = match state.write_buffer_size {
+        Some(size) => ws.write_buffer_size(size),
+        None => ws,
+    };
     ws.protocols([protocol::SUBPROTOCOL])
         .max_message_size(MAX_FRAME_BYTES)
         .max_frame_size(MAX_FRAME_BYTES)

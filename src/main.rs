@@ -25,6 +25,15 @@ async fn main() -> Result<(), Box<dyn Error>> {
         }
     }
     tracing::info!(read_buffer_bytes = read_buffer_size.unwrap_or(onecable::server::DEFAULT_READ_BUFFER_BYTES), "WebSocket read buffer configured");
+    let write_buffer_size = std::env::var("ONECABLE_WRITE_BUFFER_BYTES")
+        .ok()
+        .filter(|value| !value.is_empty())
+        .map(|value| value.parse::<usize>())
+        .transpose()?;
+    if write_buffer_size.is_some_and(|size| size > 131072) {
+        return Err("ONECABLE_WRITE_BUFFER_BYTES must be 0..131072".into());
+    }
+    tracing::info!(?write_buffer_size, "WebSocket write buffer override");
     let routing_mode = match std::env::var("ONECABLE_ROUTING").as_deref() {
         Ok("indexed") | Err(std::env::VarError::NotPresent) => onecable::routing::RoutingMode::Indexed,
         Ok("indexed-compact") => onecable::routing::RoutingMode::IndexedCompact,
@@ -38,6 +47,6 @@ async fn main() -> Result<(), Box<dyn Error>> {
         _ => return Err("ONECABLE_DELIVERY must be individual or shared".into()),
     };
     tracing::info!(?delivery_mode, "Delivery mode configured");
-    axum::serve(listener, onecable::server::app_with_delivery(read_buffer_size, routing_mode, delivery_mode)).await?;
+    axum::serve(listener, onecable::server::app_with_buffers(read_buffer_size, write_buffer_size, routing_mode, delivery_mode)).await?;
     Ok(())
 }

@@ -18,10 +18,14 @@ async fn start_with_mode(mode: onecable::routing::RoutingMode) -> (String, tokio
 }
 
 async fn start_with_delivery(mode: onecable::routing::RoutingMode, delivery: onecable::delivery::DeliveryMode) -> (String, tokio::task::JoinHandle<()>) {
+    start_with_write_buffer(mode, delivery, None).await
+}
+
+async fn start_with_write_buffer(mode: onecable::routing::RoutingMode, delivery: onecable::delivery::DeliveryMode, write_buffer: Option<usize>) -> (String, tokio::task::JoinHandle<()>) {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
     let task = tokio::spawn(async move {
-        axum::serve(listener, onecable::server::app_with_delivery(None, mode, delivery)).await.unwrap();
+        axum::serve(listener, onecable::server::app_with_buffers(None, write_buffer, mode, delivery)).await.unwrap();
     });
     (format!("ws://{address}/cable"), task)
 }
@@ -172,4 +176,29 @@ async fn shared_delivery_preserves_distinct_identifiers_and_large_messages() {
 fn benchmark_validated_modes_are_defaults() {
     assert!(matches!(onecable::routing::RoutingMode::default(), onecable::routing::RoutingMode::Indexed));
     assert!(matches!(onecable::delivery::DeliveryMode::default(), onecable::delivery::DeliveryMode::Shared));
+}
+
+#[tokio::test]
+async fn write_buffer_override_preserves_large_frames_and_order() {
+    for size in [None, Some(0), Some(4096), Some(131072)] {
+        let (url, task) = start_with_write_buffer(
+            onecable::routing::RoutingMode::Indexed,
+            onecable::delivery::DeliveryMode::Shared,
+            size,
+        ).await;
+        let mut a = connect(&url).await;
+        let mut b = connect(&url).await;
+        let room = r#"{"channel":"DemoChannel","room":"write-buffer"}"#;
+        subscribe(&mut a, room).await;
+        subscribe(&mut b, room).await;
+        for seq in 0..3 {
+            let payload = format!("{seq}:{}", "x".repeat(12000));
+            let data = json!({"action":"speak","text":payload}).to_string();
+            transmit(&mut a, json!({"command":"message","identifier":room,"data":data})).await;
+            let expected = json!({"identifier":room,"message":{"text":payload}});
+            assert_eq!(receive(&mut a).await, expected);
+            assert_eq!(receive(&mut b).await, expected);
+        }
+        task.abort();
+    }
 }

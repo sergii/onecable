@@ -234,6 +234,7 @@ jobs:
         run: docker compose down
 
   allocator:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.pull_request.labels.*.name, 'benchmark-full')
     runs-on: ubuntu-latest
     timeout-minutes: 35
     env:
@@ -262,5 +263,25 @@ jobs:
           if-no-files-found: warn
       - if: always()
         run: docker compose logs --no-color
+      - if: always()
+        run: docker compose down
+
+  write-buffer:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare identical release image
+        run: |
+          docker compose build onecable
+          docker compose --profile tools pull runner
+      - name: Compare default, eager and 4 KiB write thresholds
+        run: python3 lab/benchmark.py --suite write-buffer --counts 10000 --rooms 1 --repeats 3 --hold 10 --rounds 20 --payload-bytes 1024 --batch-size 100 --warmup
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-write-buffer
+          path: benchmark-results/
+          if-no-files-found: warn
       - if: always()
         run: docker compose down
