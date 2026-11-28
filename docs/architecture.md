@@ -2,7 +2,7 @@
 
 ## Phase 1
 
-Client -> Axum WebSocket transport -> Action Cable envelope -> local demo subscription registry -> bounded Tokio broadcast -> subscribed clients.
+Client -> Axum WebSocket transport -> Action Cable envelope -> local demo subscription registry -> stream-indexed bounded per-connection queues -> subscribed clients. The historical global Tokio broadcast router remains a benchmark control.
 
 The identifier string is opaque for delivery, but the demo handler parses it to select a room. The Ruby framework normally handles this authorization and mapping; the demo deliberately does not emulate it.
 
@@ -23,3 +23,5 @@ The identifier string is opaque for delivery, but the demo handler parses it to 
 - Transport, broker and Rails backend can be measured independently.
 - Compare with AnyCable OSS and Action Cable before making performance claims.
 - No proprietary AnyCable Pro source is required or used.
+
+See [Rails integration plan](rails-integration.md) for the proposed backend boundary, lifecycle and compatibility acceptance gates. No production backend is implemented yet.

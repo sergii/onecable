@@ -6,7 +6,7 @@ An experimental Rails-first, open-source real-time engine written in Rust. The g
 
 ## Status
 
-Phase 1 is a local transport proof of concept, not a drop-in Rails replacement. No performance claims have been established.
+Phase 1 is a local transport proof of concept, not a drop-in Rails replacement. Standalone Linux lab capacity has been verified at 100,020 sockets with 100,000 measured deliveries and no missing deliveries. See [benchmark evidence](docs/benchmarks/2026-11-28-100k-capacity.md) for the workload and limitations. Production Rails integration is not implemented.
 
 ## Quick start
 
@@ -68,7 +68,7 @@ Run `bin/lab up` to start both Onecable (release) and official AnyCable OSS. Ope
 - Localhost only by default. Docker Lab explicitly opts into non-loopback binding inside the container and publishes only localhost ports. Never expose the demo publicly.
 - Demo rooms have no authentication or authorization. No Rails session or signed Turbo stream validation.
 - Bounded message size, subscriptions and broadcast queue; lagging clients are disconnected. Messages can be lost; no delivery or recovery guarantee.
-- The local broadcast queue is shared across rooms for simplicity. It is not the intended production routing architecture.
+- The default local router indexes subscribers by stream and uses bounded per-connection delivery queues. The historical global broadcast mode is retained for benchmarks. No distributed ordering or delivery guarantees.
 - Local unauthenticated HTTP publisher for the lab; no RPC, persistence, TLS, cluster membership or production shutdown/drain.
 - Protocol support is a subset. See [Action Cable protocol](https://docs.anycable.io/misc/action_cable_protocol).
 
@@ -79,3 +79,7 @@ MIT license.
 ### Engine configuration
 
 The benchmark-validated local default is a 4 KiB read buffer, indexed routing and shared delivery. The historical routing/encoding baseline remains available with `ONECABLE_ROUTING=global ONECABLE_DELIVERY=individual bin/run`. See [performance evidence](docs/benchmarks/2026-11-28-routing-delivery-scale.md). Standalone benchmark results do not establish Rails RPC or production parity.
+
+### Experimental profiles
+
+`ONECABLE_ROUTING=indexed-low-memory` combines compact event queues, lazy queue creation and small per-connection registries. It is not the default. See [Lab](docs/lab.md) and [allocator, registry and heartbeat evidence](docs/benchmarks/2026-11-28-allocator-registry-heartbeat.md). The next integration milestone is described in [Rails integration plan](docs/rails-integration.md).

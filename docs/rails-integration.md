@@ -1,0 +1,37 @@
+# Rails integration - Phase 2 proposal
+
+Status: design, not implementation. Phase 1's lab transport is deliberately insecure and local. Do not expose it as an authenticated Rails server.
+
+## Decision
+
+Retain Rust as transport, connection lifecycle, stream router and bounded delivery engine. Rails remains the source of truth for application identity, authorization, channel callbacks and business logic. Use the public AnyCable RPC interface as the initial compatibility target only after inspecting a pinned public schema, its license and the supported Ruby implementation. Do not invent protobuf field numbers or assume compatibility with an unverified version. Native Onecable Ruby integration can follow; no proprietary source or proprietary license gate.
+
+## Boundary
+
+Client -> Action Cable WebSocket -> Rust session -> RPC backend -> Rails connection/channel code.
+Rails broadcast -> authenticated broker/adapter -> Rust stream index -> subscribed clients.
+
+Separate client wire identifier (opaque exact string), backend connection state, and authorized stream name(s). Rails may authorize more than one stream per channel. Never derive authorized production streams from untrusted client parameters. Keep the current local demo backend explicit and isolated.
+
+## Work packages
+
+1. Protocol audit: pin supported public RPC schema revision and Ruby gem version; document licenses, lifecycle, payload shapes and unsupported extensions. Add golden fixtures and a reproducible codegen strategy; commit Cargo.lock only after actual dependency resolution.
+2. Backend abstraction: asynchronous connect, subscribe, unsubscribe, perform and disconnect operations; explicit authorization decisions, stream deltas and outgoing transmissions. Preserve ordering per connection; bound concurrent requests, deadlines, payloads and memory. Never hold router locks across RPC or socket I/O.
+3. Session lifecycle: authenticate before welcome; reject unauthorized or malformed requests without creating memberships; apply authorized stream deltas before confirmations; remove subscriptions on unsubscribe and disconnect. Preserve exact identifier, connection state and multiple streams. Cancel pending RPCs and clean up on socket closure. Define error mapping and retry/idempotency rules before enabling retries.
+4. Rails reference app: minimal ordinary Rails app, authenticated connection, public and private channels, multiple authorized streams, action callbacks, Turbo signed-stream validation, logout/revocation and broker broadcast. Use ordinary Rails APIs. Keep the insecure demo out of the authenticated path.
+5. Conformance matrix: run the same client-facing scenarios against native Action Cable, AnyCable OSS and Onecable. Include official Action Cable JS client. Test auth rejection, cookies/headers/origin, opaque identifiers, subscribe/reject/duplicate/unsubscribe, multi-stream routing, cross-user isolation, disconnect cleanup, heartbeat, RPC unavailable/timeout, slow consumers, malformed/oversize frames, reconnect and signed Turbo Streams. Compare semantics, not incidental frame ordering where unspecified.
+6. Production hardening: authenticated ingress/broker, explicit origin policy, TLS deployment, bounded queues and RPC concurrency, graceful shutdown, cancellation, redacted structured logs and metrics. No silent recovery promise. Define failure behavior for backend/broker outage.
+7. Performance: run actual Rails workloads at 1k/10k first, including connect, subscribe, channel action, broadcasts, churn and RPC failures. Record Rust, Rails, broker and total system resources separately. Compare identical application behavior and limits. Only scale to 50k/100k once correctness and resource baselines are stable.
+
+## Acceptance gates
+
+- Public protocol contract pinned and audited; locked builds reproduce.
+- Every authorization/isolation regression passes across the supported client matrix.
+- Untrusted users cannot subscribe to arbitrary streams or publish through the demo HTTP endpoint in production mode.
+- Disconnect and timeout cleanup demonstrated, no uncontrolled queue growth.
+- Rails backend measured independently; report full-system memory and latency, not transport-only numbers.
+- No production-ready or drop-in replacement claims until the corresponding compatibility and hardening gates pass.
+
+## Explicit non-goals for first integration
+
+Distributed history/recovery, presence, SSE, cross-node ordering, custom Ruby DSL, and universal AnyCable Pro parity. Avoid increasing standalone benchmark complexity until real Rails behavior is available.
