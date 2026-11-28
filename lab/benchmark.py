@@ -87,6 +87,8 @@ def trial(variant, service, engine, count, repeat, buffer_size, hold, routing_mo
     env["ONECABLE_ROUTING"] = routing_mode
     env["ONECABLE_DELIVERY"] = delivery_mode
     print(f"TRIAL {variant} n={count} repeat={repeat}", flush=True)
+    # Keep the other server stopped while measuring this variant.
+    compose("stop", "anycable" if service == "onecable" else "onecable", env=env)
     compose("up", "-d", "--no-deps", "--force-recreate", service, env=env)
     info = inspect(service)
     wait_health(service, info)
@@ -96,8 +98,9 @@ def trial(variant, service, engine, count, repeat, buffer_size, hold, routing_mo
     for _ in range(3):
         samples.append(sample(pid, cg, "idle"))
         time.sleep(.5)
+    runner_name = f"onecable-bench-{os.getpid()}-{variant}-{count}-{repeat}"
     proc = subprocess.Popen(
-        ["docker", "compose", "run", "--rm", "--no-deps", "runner",
+        ["docker", "compose", "run", "--rm", "--no-deps", "--name", runner_name, "runner",
          str(count), str(hold), engine, str(room_count), json.dumps(options)],
         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=env)
     state = {"phase": "connect", "result": None, "publish_start": None, "publish_end": None}
@@ -109,6 +112,8 @@ def trial(variant, service, engine, count, repeat, buffer_size, hold, routing_mo
             with lock:
                 if "Holding active subscriptions" in line:
                     state["phase"] = "hold"
+                elif "BENCH_WARMUP_START" in line:
+                    state["phase"] = "warmup"
                 elif "BENCH_PUBLISH_START" in line:
                     state["phase"] = "publish"
                     state["publish_start"] = sample(pid, cg, "publish_start")
@@ -127,11 +132,14 @@ def trial(variant, service, engine, count, repeat, buffer_size, hold, routing_mo
     thread = threading.Thread(target=consume, daemon=True)
     thread.start()
     started = time.monotonic()
+    timed_out = False
     while proc.poll() is None:
         with lock:
             phase = state["phase"]
         samples.append(sample(pid, cg, phase))
-        if time.monotonic() - started > 120:
+        if time.monotonic() - started > (360 if count > 1000 else 120):
+            timed_out = True
+            subprocess.run(["docker", "rm", "-f", runner_name], check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             proc.kill()
             break
         time.sleep(.25)
@@ -147,13 +155,20 @@ def trial(variant, service, engine, count, repeat, buffer_size, hold, routing_mo
         for s in held:
             if s["time"] >= hold_start + max(0, hold - 1):
                 s["phase"] = "publish"
+    end_state = json.loads(cmd("docker", "inspect", info["Id"]))[0]["State"]
     result = {"variant": variant, "count": count, "repeat": repeat,
+              "routing": routing_mode if service == "onecable" else None,
+              "delivery": delivery_mode if service == "onecable" else None,
+              "options": options, "timed_out": timed_out, "oom_killed": end_state.get("OOMKilled"),
+              "server_running": end_state.get("Running"),
               "image_id": info["Image"], "exit": proc.returncode,
               "runner": state["result"], "samples": samples}
-    summary = {k: result[k] for k in ("variant", "count", "repeat", "image_id", "exit", "runner")}
+    summary = {k: result[k] for k in ("variant", "count", "repeat", "image_id", "exit", "runner", "routing", "delivery", "options", "timed_out", "oom_killed", "server_running")}
     for key in ("rss_bytes", "cgroup_bytes", "anon_bytes", "socket_bytes"):
         for phase in ("idle", "hold", "post"):
             summary[f"{phase}_{key}"] = median_metric(samples, phase, key)
+        observed = [s[key] for s in samples if s[key] is not None]
+        summary[f"sampled_peak_{key}"] = max(observed) if observed else None
     for phase in ("idle", "hold", "post"):
         points = [s for s in samples if s["phase"] == phase and s["cpu_usec"] is not None]
         summary[f"{phase}_cpu_cores"] = (
@@ -176,11 +191,12 @@ def main():
     parser.add_argument("--counts", nargs="+", type=int, default=[10,100,1000])
     parser.add_argument("--repeats", type=int, default=1)
     parser.add_argument("--hold", type=int, default=6)
-    parser.add_argument("--suite", choices=["buffer", "routing", "serialization"], default="buffer")
+    parser.add_argument("--suite", choices=["buffer", "routing", "serialization", "scale"], default="buffer")
     parser.add_argument("--rooms", type=int, default=1)
     parser.add_argument("--rounds", type=int)
     parser.add_argument("--payload-bytes", type=int, default=0)
     parser.add_argument("--warmup", action="store_true")
+    parser.add_argument("--batch-size", type=int, default=25)
     args = parser.parse_args()
     if platform.system() != "Linux" or not pathlib.Path("/sys/fs/cgroup/cgroup.controllers").exists():
         raise SystemExit("This sampler requires Linux with cgroup v2.")
@@ -204,7 +220,11 @@ def main():
         variants = [("onecable-individual", "onecable", "Onecable", "4096"),
                     ("onecable-shared", "onecable", "Onecable", "4096"),
                     ("anycable-oss", "anycable", "AnyCable", "")]
-    options = {"payloadBytes": args.payload_bytes, "warmup": args.warmup}
+    if args.suite == "scale":
+        variants = [("onecable-baseline", "onecable", "Onecable", "4096"),
+                    ("onecable-candidate", "onecable", "Onecable", "4096"),
+                    ("anycable-oss", "anycable", "AnyCable", "")]
+    options = {"payloadBytes": args.payload_bytes, "warmup": args.warmup, "batchSize": args.batch_size}
     if args.rounds is not None:
         options["rounds"] = args.rounds
     if args.rooms < 1 or any(count < args.rooms for count in args.counts):
@@ -215,13 +235,13 @@ def main():
             for variant in variants[repeat % 3:] + variants[:repeat % 3]:
                 try:
                     results.append(trial(*variant[:3], count, repeat, variant[3], args.hold,
-                                         "indexed" if variant[0] == "onecable-indexed" or args.suite == "serialization" else "global", args.rooms,
-                                         "shared" if variant[0] == "onecable-shared" else "individual", options))
+                                         "indexed" if variant[0] in ("onecable-indexed", "onecable-candidate") or args.suite == "serialization" else "global", args.rooms,
+                                         "shared" if variant[0] in ("onecable-shared", "onecable-candidate") else "individual", options))
                 except Exception as exc:
                     print(f"BENCH_ERROR {variant[0]} {count}: {exc}", flush=True)
                     results.append({"variant":variant[0],"count":count,"repeat":repeat,"error":str(exc)})
     (OUT / "summary.json").write_text(json.dumps(results, indent=2))
-    if any(r.get("exit") != 0 or not r.get("runner") for r in results):
+    if any(r.get("exit") != 0 or not r.get("runner") or r.get("oom_killed") or not r.get("server_running") for r in results):
         raise SystemExit(1)
 
 if __name__ == "__main__":

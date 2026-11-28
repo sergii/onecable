@@ -54,3 +54,7 @@ services:
     volumes:
       - ./lab:/lab:ro
     entrypoint: ["node", "cli.mjs"]
+    ulimits:
+      nofile:
+        soft: 65536
+        hard: 65536
