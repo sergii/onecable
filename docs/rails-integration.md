@@ -51,3 +51,7 @@ This is not yet a production server: real Ruby compatibility, rejection/transmis
 Added a loopback-only authenticated executable in crates/onecable-grpc/src/main.rs and real Rails WebSocket integration test. Existing mock WebSocket transport tests passed in run 46099546034. Previous gRPC mock deadline test failed and Rails fixture setup failed because Ruby 3.3.6 is unavailable on Ubuntu 26.04; addressed both in this change, awaiting CI. No production claim.
 
 Added a gated official Action Cable JavaScript client conformance test using Chromium and the pinned Rails gem asset, with cookie-based fixture authentication and the existing localhost-only executable. Pending CI; no claim of browser compatibility yet.
+
+## First successful real Rails end-to-end run
+
+Run https://github.com/sergii/onecable/actions/runs/46099755801 on commit ae0f9b059f69a0e3c597880f226ce757482d3141 passed test, lab, grpc-adapter and rails-rpc jobs. Both direct Rails RPC and full Rust WebSocket-to-Rails tests passed. The gRPC timeout regression passed. The two lockfiles below were recovered verbatim from the successful job logs, not generated manually; subsequent CI uses locked Rust and frozen Bundler installs. Browser client test is a new gated follow-up and was not part of this successful run. Broker and production hardening are still absent.
