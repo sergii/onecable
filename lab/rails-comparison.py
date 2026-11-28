@@ -10,10 +10,13 @@ ARGS.add_argument("--counts", nargs="+", type=int, default=[100,1000])
 ARGS.add_argument("--rounds", type=int, default=20)
 ARGS.add_argument("--hold", type=int, default=6)
 ARGS.add_argument("--repeats", type=int, default=1)
+ARGS.add_argument("--shard-size", type=int, default=0)
 args = ARGS.parse_args()
 # All host processes inherit the same raised descriptor limit.
 soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
 required = max(args.counts) * 2 + 1024
+if args.shard_size and not 1 <= args.shard_size <= 10000:
+    ARGS.error("shard size must be 1..10000")
 if hard != resource.RLIM_INFINITY and hard < required:
     raise SystemExit(f"Insufficient hard file-descriptor limit: {hard}, need {required}")
 target = max(required, soft) if soft != resource.RLIM_INFINITY else soft
@@ -90,7 +93,10 @@ def trial(engine,count,repeat):
                         "-e","ANYCABLE_BROADCAST_ADAPTER=redis","-e","ANYCABLE_REDIS_URL=redis://127.0.0.1:6379",
                         "-e","ANYCABLE_ALLOWED_ORIGINS=localhost","--ulimit",f"nofile={required}:{required}",anycable_image)
                     ready(8082);pids["transport"]=docker_pid("onecable-rails-anycable")
-            p=subprocess.Popen(["taskset","-c",client_affinity,"node","lab/rails-workload.mjs","ws://127.0.0.1:8082/cable",str(count),str(args.rounds),str(args.hold),affinity],cwd=ROOT,env=env,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=log,text=True,start_new_session=True)
+            script = "lab/rails-sharded-workload.mjs" if args.shard_size else "lab/rails-workload.mjs"
+            workload = ["taskset","-c",client_affinity,"node",script,"ws://127.0.0.1:8082/cable",str(count),str(args.rounds),str(args.hold),affinity]
+            if args.shard_size: workload.append(str(args.shard_size))
+            p=subprocess.Popen(workload,cwd=ROOT,env=env,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=log,text=True,start_new_session=True)
             processes.append(p);result=None;before=None;after=None
             for line in p.stdout:
                 print(line.rstrip(),flush=True)
