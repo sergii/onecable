@@ -15,24 +15,17 @@ use axum::{
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
-use tokio::sync::broadcast;
 
-use crate::protocol::{self, Command};
+use crate::{protocol::{self, Command}, routing::{Bus, Event, ReceiveError, RoutingMode}};
 
 pub const DEFAULT_READ_BUFFER_BYTES: usize = 4 * 1024;
 const MAX_SUBSCRIPTIONS: usize = 64;
 const MAX_FRAME_BYTES: usize = 16 * 1024;
 const SEND_TIMEOUT: Duration = Duration::from_secs(5);
 
-#[derive(Clone, Debug)]
-struct Event {
-    room: String,
-    payload: Value,
-}
-
 #[derive(Clone)]
 struct AppState {
-    events: broadcast::Sender<Event>,
+    events: Bus,
     read_buffer_size: Option<usize>,
 }
 
@@ -41,7 +34,11 @@ pub fn app() -> Router {
 }
 
 pub fn app_with_read_buffer(read_buffer_size: Option<usize>) -> Router {
-    let (events, _) = broadcast::channel(256);
+    app_with_config(read_buffer_size, RoutingMode::Global)
+}
+
+pub fn app_with_config(read_buffer_size: Option<usize>, routing_mode: RoutingMode) -> Router {
+    let events = Bus::new(routing_mode);
     Router::new()
         .route("/healthz", get(|| async { "ok" }))
         .route("/cable", get(upgrade))
@@ -105,7 +102,7 @@ async fn send(socket: &mut WebSocket, value: Value) -> bool {
 }
 
 async fn connection(mut socket: WebSocket, state: AppState) {
-    let mut events = state.events.subscribe();
+    let mut events = state.events.connect();
     let mut subscriptions: HashMap<String, String> = HashMap::new();
     if !send(&mut socket, protocol::welcome()).await {
         return;
@@ -136,6 +133,7 @@ async fn connection(mut socket: WebSocket, state: AppState) {
                                 } else if subscriptions.len() < MAX_SUBSCRIPTIONS {
                                     match protocol::demo_room(&identifier).or_else(|| protocol::pubsub_room(&identifier)) {
                                         Some(room) => {
+                                            events.subscribe(&room);
                                             subscriptions.insert(identifier.clone(), room);
                                             protocol::confirm(&identifier)
                                         }
@@ -147,14 +145,16 @@ async fn connection(mut socket: WebSocket, state: AppState) {
                                 if !send(&mut socket, response).await { break; }
                             }
                             Command::Unsubscribe { identifier } => {
-                                subscriptions.remove(&identifier);
+                                if let Some(room) = subscriptions.remove(&identifier) {
+                                    events.unsubscribe(&room);
+                                }
                             }
                             Command::Message { identifier, data } => {
                                 if let (Some(room), Ok(payload)) =
                                     (subscriptions.get(&identifier), serde_json::from_str::<Value>(&data))
                                 {
                                     if protocol::demo_room(&identifier).is_some() && payload.get("action").and_then(Value::as_str) == Some("speak") {
-                                        let _ = state.events.send(Event {
+                                        let _ = state.events.publish(Event {
                                             room: room.clone(),
                                             payload: json!({"text": payload.get("text").cloned().unwrap_or(Value::Null)}),
                                         });
@@ -178,11 +178,11 @@ async fn connection(mut socket: WebSocket, state: AppState) {
                             }
                         }
                     }
-                    Err(broadcast::error::RecvError::Lagged(_)) => {
+                    Err(ReceiveError::Lagged) => {
                         let _ = send(&mut socket, protocol::disconnect("server_restart")).await;
                         break;
                     }
-                    Err(broadcast::error::RecvError::Closed) => break,
+                    Err(ReceiveError::Closed) => break,
                 }
             }
         }
@@ -205,6 +205,6 @@ async fn publish(
     let Ok(payload) = serde_json::from_str::<Value>(&publication.data) else {
         return StatusCode::BAD_REQUEST;
     };
-    let _ = state.events.send(Event { room: publication.stream, payload });
+    let _ = state.events.publish(Event { room: publication.stream, payload });
     StatusCode::CREATED
 }

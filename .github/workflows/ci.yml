@@ -44,8 +44,8 @@ jobs:
         run: |
           docker compose build onecable
           docker compose --profile tools pull anycable runner
-      - name: Compare default, 4 KiB and AnyCable
-        run: python3 lab/benchmark.py --counts 10 100 1000 --hold 6
+      - name: Compare global, indexed and AnyCable (sparse rooms)
+        run: python3 lab/benchmark.py --suite routing --counts 1000 --rooms 100 --repeats 3 --hold 6
       - if: always()
         uses: actions/upload-artifact@v4
         with:

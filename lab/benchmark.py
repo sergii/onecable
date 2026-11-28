@@ -81,9 +81,10 @@ def median_metric(samples, phase, key):
     values = [s[key] for s in samples if s["phase"] == phase and s[key] is not None]
     return statistics.median(values) if values else None
 
-def trial(variant, service, engine, count, repeat, buffer_size, hold):
+def trial(variant, service, engine, count, repeat, buffer_size, hold, routing_mode, room_count):
     env = os.environ.copy()
     env["ONECABLE_READ_BUFFER_BYTES"] = buffer_size
+    env["ONECABLE_ROUTING"] = routing_mode
     print(f"TRIAL {variant} n={count} repeat={repeat}", flush=True)
     compose("up", "-d", "--no-deps", "--force-recreate", service, env=env)
     info = inspect(service)
@@ -96,7 +97,7 @@ def trial(variant, service, engine, count, repeat, buffer_size, hold):
         time.sleep(.5)
     proc = subprocess.Popen(
         ["docker", "compose", "run", "--rm", "--no-deps", "runner",
-         str(count), str(hold), engine],
+         str(count), str(hold), engine, str(room_count)],
         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=env)
     state = {"phase": "connect", "result": None}
     lock = threading.Lock()
@@ -165,6 +166,8 @@ def main():
     parser.add_argument("--counts", nargs="+", type=int, default=[10,100,1000])
     parser.add_argument("--repeats", type=int, default=1)
     parser.add_argument("--hold", type=int, default=6)
+    parser.add_argument("--suite", choices=["buffer", "routing"], default="buffer")
+    parser.add_argument("--rooms", type=int, default=1)
     args = parser.parse_args()
     if platform.system() != "Linux" or not pathlib.Path("/sys/fs/cgroup/cgroup.controllers").exists():
         raise SystemExit("This sampler requires Linux with cgroup v2.")
@@ -180,12 +183,19 @@ def main():
     variants = [("onecable-128k", "onecable", "Onecable", "131072"),
                 ("onecable-4k", "onecable", "Onecable", "4096"),
                 ("anycable-oss", "anycable", "AnyCable", "")]
+    if args.suite == "routing":
+        variants = [("onecable-global", "onecable", "Onecable", "4096"),
+                    ("onecable-indexed", "onecable", "Onecable", "4096"),
+                    ("anycable-oss", "anycable", "AnyCable", "")]
+    if args.rooms < 1 or any(count < args.rooms for count in args.counts):
+        parser.error("rooms must be 1..count")
     results = []
     for count in args.counts:
         for repeat in range(1, args.repeats + 1):
             for variant in variants[repeat % 3:] + variants[:repeat % 3]:
                 try:
-                    results.append(trial(*variant[:3], count, repeat, variant[3], args.hold))
+                    results.append(trial(*variant[:3], count, repeat, variant[3], args.hold,
+                                         "indexed" if variant[0] == "onecable-indexed" else "global", args.rooms))
                 except Exception as exc:
                     print(f"BENCH_ERROR {variant[0]} {count}: {exc}", flush=True)
                     results.append({"variant":variant[0],"count":count,"repeat":repeat,"error":str(exc)})

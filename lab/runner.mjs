@@ -40,16 +40,18 @@ async function publish(url,room,token){
   return start;
 }
 function quantile(values,p){return values.length?values[Math.max(0,Math.ceil(values.length*p)-1)]:null;}
-export async function run({ws,http},count=10,report=()=>{},holdSeconds=0){
+export async function run({ws,http},count=10,report=()=>{},holdSeconds=0,roomCount=1){
   assert(Number.isInteger(count)&&count>=2&&count<=1000,"Connection count must be 2..1000");
   assert(Number.isInteger(holdSeconds)&&holdSeconds>=0&&holdSeconds<=300,"Hold duration must be 0..300 seconds");
+  assert(Number.isInteger(roomCount)&&roomCount>=1&&roomCount<=count,"Room count must be 1..subscriber count");
   const suffix=Date.now().toString(36)+Math.random().toString(36).slice(2);
   const room="lab-"+suffix, other=room+"-isolated", clients=[];
+  const rooms=Array.from({length:roomCount},(_,i)=>room+"-"+i);
   const start=performance.now();
   try{
     // Ramp in small batches to avoid overwhelming the load generator.
     for(let i=0;i<count;i+=25){
-      const batch=Array.from({length:Math.min(25,count-i)},()=>client(ws,room));
+      const batch=Array.from({length:Math.min(25,count-i)},(_,offset)=>client(ws,rooms[(i+offset)%roomCount]));
       clients.push(...batch);
       await waitFor(()=>batch.every(c=>c.confirmed||c.closed||c.error),"subscriptions");
       assert(batch.every(c=>c.confirmed&&!c.closed&&!c.error),"Subscription failed: "+batch.filter(c=>!c.confirmed||c.closed||c.error).map(c=>c.diagnostic).slice(0,3).join("; "));
@@ -65,15 +67,19 @@ export async function run({ws,http},count=10,report=()=>{},holdSeconds=0){
       assert(clients.every(c=>!c.closed&&!c.error),"Client disconnected during hold");
     }
     const targets=clients.slice(0,count), samples=[];
-    for(let round=0;round<5;round++){
+    const rounds=roomCount===1?5:Math.max(30,roomCount);
+    for(let round=0;round<rounds;round++){
       const token=suffix+"-"+round;
-      const sentAt=await publish(http,room,token);
-      await waitFor(()=>targets.every(c=>c.received.has(token)),"fan-out "+round);
-      for(const c of targets)samples.push(c.received.get(token)-sentAt);
+      const selected=round%roomCount;
+      const recipients=targets.filter((_,i)=>i%roomCount===selected);
+      const sentAt=await publish(http,rooms[selected],token);
+      await waitFor(()=>recipients.every(c=>c.received.has(token)),"fan-out "+round);
+      for(const c of recipients)samples.push(c.received.get(token)-sentAt);
       assert(!isolated.received.has(token),"Cross-room delivery");
     }
     await sleep(250);
     assert(isolated.received.size===0,"Late cross-room delivery");
+    assert(targets.every((c,i)=>[...c.received.keys()].every(token=>Number(token.slice(suffix.length+1))%roomCount===i%roomCount)),"Wrong-room delivery");
     assert(clients.every(c=>c.duplicates===0&&!c.closed&&!c.error),"Duplicate or disconnected client");
     report("Fan-out and room isolation passed");
     const privateToken=suffix+"-private";
@@ -83,15 +89,15 @@ export async function run({ws,http},count=10,report=()=>{},holdSeconds=0){
     assert(targets.every(c=>!c.received.has(privateToken)),"Private message leaked");
     const old=targets[0];old.ws.close();
     await waitFor(()=>old.closed,"disconnect");
-    const replacement=client(ws,room);clients.push(replacement);
+    const replacement=client(ws,rooms[0]);clients.push(replacement);
     await waitFor(()=>replacement.confirmed||replacement.closed||replacement.error,"reconnect");
     assert(replacement.confirmed,"Reconnect failed");
     const reconnectToken=suffix+"-reconnect";
-    await publish(http,room,reconnectToken);
+    await publish(http,rooms[0],reconnectToken);
     await waitFor(()=>replacement.received.has(reconnectToken),"reconnect delivery");
     report("Private delivery and reconnect passed");
     samples.sort((a,b)=>a-b);
-    return {status:"passed",connections:count+1,connectMs,deliveries:samples.length,p50:quantile(samples,.5),p95:quantile(samples,.95),p99:quantile(samples,.99)};
+    return {status:"passed",connections:count+1,rooms:roomCount,rounds,connectMs,deliveries:samples.length,p50:quantile(samples,.5),p95:quantile(samples,.95),p99:quantile(samples,.99)};
   }finally{
     for(const c of clients)if(c.ws.readyState<2)c.ws.close();
   }

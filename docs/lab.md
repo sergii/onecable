@@ -33,3 +33,9 @@ The script recreates each tested container between trials; it compares an explic
 AnyCable is intentionally in public mode on the internal lab network. Its upstream origin allowlist is disabled for direct non-browser runners; the loopback gateway rejects non-local browser Origin headers on publishing and WebSocket routes. This is not production authentication.
 
 Onecable now defaults to a 4 KiB WebSocket read buffer. Set ONECABLE_READ_BUFFER_BYTES=131072 to reproduce the old default. This does not change the 16 KiB incoming frame/message limit. See [first buffer experiment](benchmarks/2026-11-28-read-buffer-ab.md).
+
+## Stream-indexed routing experiment
+
+`ONECABLE_ROUTING=global` remains the default while the indexed implementation is validated. `ONECABLE_ROUTING=indexed` uses a room-to-connection registry and bounded per-connection queues. Distinct identifiers sharing a room use one queue membership; disconnect drops all memberships. Queue overflow signals a disconnect, not silent recovery. The first index uses a single synchronous mutex; no lock spans an await. This is not yet a sharded production router.
+
+CI runs three variants (global, indexed, AnyCable), three repetitions at 1000 subscribers across 100 rooms, with identical 4 KiB Onecable read buffers. The sparse workload targets 10 subscribers per publication instead of waking 1000 unrelated connections. A single-room workload remains available. Run `python3 lab/benchmark.py --suite routing --counts 1000 --rooms 100 --repeats 3 --hold 6`. Latency includes runner and network; held CPU is not publication CPU. No routing performance claim until results are available.

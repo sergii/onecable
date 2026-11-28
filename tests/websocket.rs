@@ -10,10 +10,14 @@ use tokio_tungstenite::{
 type Client = WebSocketStream<MaybeTlsStream<TcpStream>>;
 
 async fn start() -> (String, tokio::task::JoinHandle<()>) {
+    start_with_mode(onecable::routing::RoutingMode::Global).await
+}
+
+async fn start_with_mode(mode: onecable::routing::RoutingMode) -> (String, tokio::task::JoinHandle<()>) {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
     let task = tokio::spawn(async move {
-        axum::serve(listener, onecable::server::app()).await.unwrap();
+        axum::serve(listener, onecable::server::app_with_config(None, mode)).await.unwrap();
     });
     (format!("ws://{address}/cable"), task)
 }
@@ -44,7 +48,8 @@ async fn subscribe(client: &mut Client, id: &str) {
 
 #[tokio::test]
 async fn room_fanout_and_unsubscribe() {
-    let (url, task) = start().await;
+    for mode in [onecable::routing::RoutingMode::Global, onecable::routing::RoutingMode::Indexed] {
+    let (url, task) = start_with_mode(mode).await;
     let mut a = connect(&url).await;
     let mut b = connect(&url).await;
     let mut c = connect(&url).await;
@@ -67,6 +72,7 @@ async fn room_fanout_and_unsubscribe() {
     assert_eq!(receive(&mut a).await, expected);
     assert!(timeout(Duration::from_millis(150), b.next()).await.is_err());
     task.abort();
+    }
 }
 
 #[tokio::test]

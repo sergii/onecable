@@ -25,6 +25,12 @@ async fn main() -> Result<(), Box<dyn Error>> {
         }
     }
     tracing::info!(read_buffer_bytes = read_buffer_size.unwrap_or(onecable::server::DEFAULT_READ_BUFFER_BYTES), "WebSocket read buffer configured");
-    axum::serve(listener, onecable::server::app_with_read_buffer(read_buffer_size)).await?;
+    let routing_mode = match std::env::var("ONECABLE_ROUTING").as_deref() {
+        Ok("indexed") => onecable::routing::RoutingMode::Indexed,
+        Ok("global") | Err(std::env::VarError::NotPresent) => onecable::routing::RoutingMode::Global,
+        _ => return Err("ONECABLE_ROUTING must be global or indexed".into()),
+    };
+    tracing::info!(?routing_mode, "Routing mode configured");
+    axum::serve(listener, onecable::server::app_with_config(read_buffer_size, routing_mode)).await?;
     Ok(())
 }
