@@ -35,3 +35,7 @@ Separate client wire identifier (opaque exact string), backend connection state,
 ## Explicit non-goals for first integration
 
 Distributed history/recovery, presence, SSE, cross-node ordering, custom Ruby DSL, and universal AnyCable Pro parity. Avoid increasing standalone benchmark complexity until real Rails behavior is available.
+
+## Progress
+
+Initial [RPC contract audit](anycable-rpc-audit.md) and transport-independent backend/session model are implemented. Network integration and exact-version compatibility are pending. The demo server remains unchanged.

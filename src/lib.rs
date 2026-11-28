@@ -4,3 +4,4 @@ pub mod routing;
 pub mod delivery;
 mod subscriptions;
 mod heartbeat;
+pub mod backend;
