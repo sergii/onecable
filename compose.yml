@@ -21,9 +21,7 @@ services:
       ANYCABLE_PUBLIC: "true"
       ANYCABLE_BROADCAST_ADAPTER: http
       ANYCABLE_HTTP_BROADCAST_PORT: "8090"
-      ANYCABLE_ALLOWED_ORIGINS: "localhost:8099,127.0.0.1:8099"
-    ports:
-      - "127.0.0.1:8082:8080"
+      ANYCABLE_ALLOWED_ORIGINS: "localhost,127.0.0.1,localhost:8099,127.0.0.1:8099"
     cpus: 2
     mem_limit: 512m
     ulimits:

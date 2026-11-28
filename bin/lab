@@ -2,16 +2,40 @@
 set -euo pipefail
 cd "$(cd -- "$(dirname -- "$0")/.." && pwd)"
 docker compose version >/dev/null
+
+check_ready() {
+  local url
+  for url in http://127.0.0.1:8099/onecable/health http://127.0.0.1:8099/anycable/health; do
+    curl --fail --silent --max-time 2 "$url" >/dev/null || return 1
+  done
+}
+
 case "${1:-up}" in
-  up) docker compose up -d --build onecable anycable lab; echo "Lab: http://localhost:8099" ;;
+  up)
+    if ! docker compose up -d --build onecable anycable lab; then
+      docker compose ps -a
+      echo "Lab startup failed. Resolve the reported error before benchmarking." >&2
+      exit 1
+    fi
+    for attempt in $(seq 1 30); do
+      if check_ready; then echo "Both engines ready. Lab: http://localhost:8099"; exit 0; fi
+      sleep 2
+    done
+    docker compose ps -a
+    docker compose logs --tail=30 onecable anycable lab
+    echo "Lab readiness failed." >&2; exit 1
+    ;;
   down) docker compose down ;;
-  test) docker compose run --rm --no-deps runner "${2:-10}" ;;
+  test)
+    check_ready || { echo "Both engines must be ready. Run bin/lab up or bin/lab logs." >&2; exit 1; }
+    docker compose run --rm --no-deps runner "${2:-10}" "${3:-0}"
+    ;;
   stats)
     ids="$(docker compose ps -q onecable anycable)"
     [[ -n "$ids" ]] || { echo "Run bin/lab up first." >&2; exit 1; }
-    # Docker Compose emits one container ID per line.
     docker stats $ids
     ;;
-  logs) docker compose logs -f onecable anycable ;;
-  *) echo "Usage: bin/lab [up|down|test [count]|stats|logs]" >&2; exit 1 ;;
+  status) docker compose ps -a; check_ready && echo "Both engines ready" || { echo "Lab not ready" >&2; exit 1; } ;;
+  logs) docker compose logs -f onecable anycable lab ;;
+  *) echo "Usage: bin/lab [up|down|test [count] [hold_seconds]|stats|status|logs]" >&2; exit 1 ;;
 esac

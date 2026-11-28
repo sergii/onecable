@@ -28,12 +28,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: bin/lab up
-      - run: |
-          for attempt in $(seq 1 60); do
-            if curl -fsS http://localhost:8081/healthz && curl -fsS http://localhost:8082/health; then exit 0; fi
-            sleep 2
-          done
-          exit 1
+      - run: bin/lab status
       - run: bin/lab test 10
       - if: always()
         run: docker compose logs --no-color

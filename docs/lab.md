@@ -4,9 +4,11 @@ Use native bin/run for fast development. Use bin/lab up for both engines in Linu
 
 - Lab UI: http://localhost:8099
 - Onecable manual Playground: http://localhost:8081/playground
-- AnyCable WebSocket: ws://localhost:8082/cable
+- AnyCable WebSocket: ws://localhost:8099/anycable/cable (through Lab gateway; no host port 8082 required)
 - bin/lab test 10 (or 100, 1000): direct container-to-container runner, no browser proxy
 - bin/lab stats: real container CPU, memory and networking
+- bin/lab status: both engines' readiness
+- bin/lab test 1000 30: hold each engine's active subscriptions for 30 seconds before publishing, to sample resource usage
 - bin/lab down: stop without deleting source
 
 Both servers have 2 CPU and 512 MiB limits and equal file descriptor limits. The comparison uses public $pubsub subscriptions and HTTP broadcasts with the same payload, five sequential broadcasts, room isolation and reconnect. The result counts expected deliveries and measures latency from the start of HTTP publication to client receipt. Tests fail on missing delivery. The browser includes reverse-proxy and browser overhead. The CLI excludes that proxy, but still measures publisher and client overhead. These are smoke tests, not saturated throughput benchmarks. Do not compare native debug Onecable against release AnyCable.
@@ -14,3 +16,5 @@ Both servers have 2 CPU and 512 MiB limits and equal file descriptor limits. The
 Local only: unauthenticated servers, all published ports bound to loopback. Do not deploy publicly. The comparison does not include Rails RPC, Turbo, distributed state, official Action Cable client or durable delivery. Both engines must implement equivalent functionality before full Rails benchmarks.
 
 References: https://docs.anycable.io/quickstart and https://docs.anycable.io/anycable-go/options.
+
+Startup checks require both health endpoints through the gateway. The AnyCable server is internal to the Compose network; CLI tests use internal service DNS. If a host port conflict occurs on 8081 or 8099, inspect existing listeners rather than stopping unrelated containers.

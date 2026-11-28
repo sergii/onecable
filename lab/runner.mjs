@@ -39,8 +39,9 @@ async function publish(url,room,token){
   return start;
 }
 function quantile(values,p){return values.length?values[Math.max(0,Math.ceil(values.length*p)-1)]:null;}
-export async function run({ws,http},count=10,report=()=>{}){
+export async function run({ws,http},count=10,report=()=>{},holdSeconds=0){
   assert(Number.isInteger(count)&&count>=2&&count<=1000,"Connection count must be 2..1000");
+  assert(Number.isInteger(holdSeconds)&&holdSeconds>=0&&holdSeconds<=300,"Hold duration must be 0..300 seconds");
   const suffix=Date.now().toString(36)+Math.random().toString(36).slice(2);
   const room="lab-"+suffix, other=room+"-isolated", clients=[];
   const start=performance.now();
@@ -57,6 +58,11 @@ export async function run({ws,http},count=10,report=()=>{}){
     assert(isolated.confirmed,"Isolated subscription failed");
     const connectMs=performance.now()-start;
     report("Connected and subscribed: "+clients.length);
+    if(holdSeconds){
+      report("Holding active subscriptions for "+holdSeconds+" seconds for resource sampling");
+      await sleep(holdSeconds*1000);
+      assert(clients.every(c=>!c.closed&&!c.error),"Client disconnected during hold");
+    }
     const targets=clients.slice(0,count), samples=[];
     for(let round=0;round<5;round++){
       const token=suffix+"-"+round;
