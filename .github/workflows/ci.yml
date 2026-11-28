@@ -43,7 +43,7 @@ jobs:
       - name: Prepare release images
         run: |
           docker compose build onecable
-          docker compose pull anycable runner
+          docker compose --profile tools pull anycable runner
       - name: Compare default, 4 KiB and AnyCable
         run: python3 lab/benchmark.py --counts 10 100 1000 --hold 6
       - if: always()

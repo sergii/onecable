@@ -16,19 +16,20 @@ function waitFor(predicate, label, ms=deadline) {
 function client(url, room) {
   const id=JSON.stringify({channel:"$pubsub",stream_name:room});
   const ws=new WebSocket(url,"actioncable-v1-json");
-  const c={ws,id,ready:false,confirmed:false,closed:false,error:false,received:new Map(),duplicates:0};
+  const c={ws,id,ready:false,confirmed:false,closed:false,error:false,received:new Map(),duplicates:0,diagnostic:""};
   ws.addEventListener("message",event=>{
     const frame=JSON.parse(event.data);
     if(frame.type==="welcome"){
       c.ready=true; ws.send(JSON.stringify({command:"subscribe",identifier:id}));
     } else if(frame.type==="confirm_subscription" && frame.identifier===id) c.confirmed=true;
+    else if(frame.type==="reject_subscription" || frame.type==="disconnect") { c.error=true; c.diagnostic=JSON.stringify(frame); }
     else if(frame.identifier===id && frame.message?.token){
       if(c.received.has(frame.message.token)) c.duplicates++;
       else c.received.set(frame.message.token,performance.now());
     }
   });
-  ws.addEventListener("error",()=>{c.error=true;});
-  ws.addEventListener("close",()=>{c.closed=true;});
+  ws.addEventListener("error",event=>{c.error=true;c.diagnostic=event.message||"WebSocket handshake or transport error";});
+  ws.addEventListener("close",event=>{c.closed=true;c.diagnostic += " close="+event.code+" "+event.reason;});
   return c;
 }
 async function publish(url,room,token){
@@ -51,7 +52,7 @@ export async function run({ws,http},count=10,report=()=>{},holdSeconds=0){
       const batch=Array.from({length:Math.min(25,count-i)},()=>client(ws,room));
       clients.push(...batch);
       await waitFor(()=>batch.every(c=>c.confirmed||c.closed||c.error),"subscriptions");
-      assert(batch.every(c=>c.confirmed&&!c.closed&&!c.error),"Subscription failed");
+      assert(batch.every(c=>c.confirmed&&!c.closed&&!c.error),"Subscription failed: "+batch.filter(c=>!c.confirmed||c.closed||c.error).map(c=>c.diagnostic).slice(0,3).join("; "));
     }
     const isolated=client(ws,other);clients.push(isolated);
     await waitFor(()=>isolated.confirmed||isolated.closed||isolated.error,"isolated subscription");

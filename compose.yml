@@ -22,7 +22,8 @@ services:
       ANYCABLE_PUBLIC: "true"
       ANYCABLE_BROADCAST_ADAPTER: http
       ANYCABLE_HTTP_BROADCAST_PORT: "8090"
-      ANYCABLE_ALLOWED_ORIGINS: "localhost,127.0.0.1,localhost:8099,127.0.0.1:8099"
+      # Internal benchmark clients may not send Origin; the gateway checks browser Origin.
+      ANYCABLE_ALLOWED_ORIGINS: ""
     cpus: 2
     mem_limit: 512m
     ulimits:
