@@ -41,3 +41,9 @@ Distributed history/recovery, presence, SSE, cross-node ordering, custom Ruby DS
 Initial [RPC contract audit](anycable-rpc-audit.md) and transport-independent backend/session model are implemented. Network integration and exact-version compatibility are pending. The demo server remains unchanged.
 
 Added the database-free [Rails reference fixture](../examples/rails-reference/README.md), pinned Rails 7.2.2.1, Ruby 3.3.6, anycable-rails 1.5.5 and anycable 1.5.2. The direct Rust-to-Ruby RPC conformance job is pending. No WebSocket wiring or production compatibility claim yet.
+
+## Authenticated transport experiment
+
+src/authenticated.rs provides a separate embeddable Axum router with an injected Backend. Authentication runs before backend-supplied welcome; allowed origins and forwarded header allowlist are explicit. The router exposes only /healthz and /cable. Trusted Rust callers receive a separate in-process Publisher handle; no public publisher route. Only successful backend stream deltas modify routing membership. Socket closure drops the router receiver before bounded backend cleanup. RPC and send waits have deadlines. Mock WebSocket integration verifies authorization, multiple streams, stopping a stream and disconnect cleanup.
+
+This is not yet a production server: real Ruby compatibility, rejection/transmission semantics, cancellation during in-flight commands, global admission control, aggregate per-session budgets, TLS, broker authentication, remote disconnect semantics and stateful disconnect callbacks remain open. It has not been wired to the CLI binary. Existing demo and benchmark behavior remains unchanged.

@@ -20,6 +20,7 @@ pub enum Status {
 }
 
 // Do not derive Debug: headers, identifiers and state may contain credentials.
+#[derive(Clone)]
 pub struct Environment {
     pub url: String,
     pub headers: State,
@@ -45,6 +46,7 @@ pub enum CommandKind {
     Perform,
 }
 
+#[derive(Clone)]
 pub struct CommandRequest {
     pub kind: CommandKind,
     pub identifier: String,

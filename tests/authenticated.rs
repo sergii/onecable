@@ -1,0 +1,105 @@
+use std::{sync::{Arc, atomic::{AtomicUsize, Ordering}}, time::Duration};
+use futures_util::{SinkExt, StreamExt};
+use onecable::{authenticated::{self, AuthConfig}, backend::*};
+use serde_json::{json, Value};
+use tokio_tungstenite::{connect_async, tungstenite::{client::IntoClientRequest, Message}, MaybeTlsStream, WebSocketStream};
+type Client = WebSocketStream<MaybeTlsStream<tokio::net::TcpStream>>;
+
+#[derive(Default)]
+struct Fake { disconnects: AtomicUsize }
+impl Backend for Fake {
+    fn connect(&self, req: ConnectRequest) -> BackendFuture<'_, ConnectResponse> {
+        Box::pin(async move {
+            let allowed = req.environment.headers.get("x-reference-token").is_some_and(|v| v == "alice");
+            Ok(ConnectResponse {
+                status: if allowed { Status::Success } else { Status::Rejected },
+                identifiers: "alice".into(),
+                transmissions: if allowed { vec![json!({"type":"welcome"}).to_string()] } else { vec![] },
+                connection_state: State::new(),
+            })
+        })
+    }
+    fn command(&self, req: CommandRequest) -> BackendFuture<'_, CommandResponse> {
+        Box::pin(async move {
+            let denied = req.identifier == "bob";
+            let mut result = CommandResponse {
+                status: if denied { Status::Rejected } else { Status::Success },
+                disconnect: false, stop_all_streams: false, streams: vec![], stopped_streams: vec![],
+                transmissions: vec![], connection_state: State::new(), subscription_state: State::new(),
+            };
+            if req.kind == CommandKind::Subscribe && !denied {
+                result.streams = vec!["orders:alice".into(), "notifications:alice".into()];
+                result.transmissions.push(json!({"type":"confirm_subscription","identifier":req.identifier}).to_string());
+            }
+            if req.kind == CommandKind::Perform {
+                result.stopped_streams.push("notifications:alice".into());
+                result.transmissions.push(json!({"identifier":req.identifier,"message":{"action":"read"}}).to_string());
+            }
+            Ok(result)
+        })
+    }
+    fn disconnect(&self, _req: DisconnectRequest) -> BackendFuture<'_, ()> {
+        Box::pin(async move { self.disconnects.fetch_add(1, Ordering::SeqCst); Ok(()) })
+    }
+}
+async fn start() -> (String, authenticated::Publisher, Arc<Fake>, tokio::task::JoinHandle<()>) {
+    let backend = Arc::new(Fake::default());
+    let (app, publisher) = authenticated::app(backend.clone(), AuthConfig {
+        cable_url:"http://localhost/cable".into(), allowed_origin:"http://localhost".into(), allow_missing_origin:false,
+    });
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("ws://{}/cable", listener.local_addr().unwrap());
+    let task = tokio::spawn(async move { axum::serve(listener, app).await.unwrap(); });
+    (url, publisher, backend, task)
+}
+async fn connect(url: &str, token: &str, origin: &str) -> Result<Client, tokio_tungstenite::tungstenite::Error> {
+    let mut req = url.into_client_request().unwrap();
+    req.headers_mut().insert("Sec-WebSocket-Protocol", "actioncable-v1-json".parse().unwrap());
+    req.headers_mut().insert("Origin", origin.parse().unwrap());
+    req.headers_mut().insert("X-Reference-Token", token.parse().unwrap());
+    connect_async(req).await.map(|(client, _)| client)
+}
+async fn recv(client: &mut Client) -> Value {
+    loop {
+        let frame = tokio::time::timeout(Duration::from_secs(2), client.next()).await.unwrap().unwrap().unwrap();
+        if let Message::Text(raw) = frame {
+            let value: Value = serde_json::from_str(&raw).unwrap();
+            if value["type"] != "ping" { return value; }
+        }
+    }
+}
+async fn send(client: &mut Client, value: Value) {
+    client.send(Message::Text(value.to_string().into())).await.unwrap();
+}
+
+#[tokio::test]
+async fn authorization_multistream_delivery_and_cleanup() {
+    let (url, publisher, backend, task) = start().await;
+    assert!(connect(&url, "alice", "http://foreign").await.is_err());
+    let mut rejected = connect(&url, "invalid", "http://localhost").await.unwrap();
+    assert_eq!(recv(&mut rejected).await["reason"], "unauthorized");
+    let mut client = connect(&url, "alice", "http://localhost").await.unwrap();
+    assert_eq!(recv(&mut client).await["type"], "welcome");
+    send(&mut client, json!({"command":"subscribe","identifier":"bob"})).await;
+    assert_eq!(recv(&mut client).await["type"], "reject_subscription");
+    assert_eq!(publisher.publish("orders:bob".into(), json!({"private":true})).unwrap(), 0);
+    let id = r#"{ "channel":"OrdersChannel" }"#;
+    send(&mut client, json!({"command":"subscribe","identifier":id})).await;
+    assert_eq!(recv(&mut client).await, json!({"type":"confirm_subscription","identifier":id}));
+    assert_eq!(publisher.publish("orders:alice".into(), json!({"id":1})).unwrap(), 1);
+    assert_eq!(recv(&mut client).await, json!({"identifier":id,"message":{"id":1}}));
+    assert_eq!(publisher.publish("notifications:alice".into(), json!({"id":2})).unwrap(), 1);
+    assert_eq!(recv(&mut client).await, json!({"identifier":id,"message":{"id":2}}));
+    send(&mut client, json!({"command":"message","identifier":id,"data":"{}"})).await;
+    assert_eq!(recv(&mut client).await["message"]["action"], "read");
+    assert_eq!(publisher.publish("notifications:alice".into(), json!({})).unwrap(), 0);
+    client.close(None).await.unwrap();
+    tokio::time::timeout(Duration::from_secs(2), async {
+        while backend.disconnects.load(Ordering::SeqCst) == 0 {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    }).await.unwrap();
+    assert_eq!(backend.disconnects.load(Ordering::SeqCst), 1);
+    assert_eq!(publisher.publish("orders:alice".into(), json!({})).unwrap(), 0);
+    task.abort();
+}
