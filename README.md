@@ -10,13 +10,27 @@ Phase 1 is a local transport proof of concept, not a drop-in Rails replacement. 
 
 ## Quick start
 
-Install stable Rust and run:
+On macOS or Linux, run from a checkout:
 
 ```sh
-cargo run
-curl http://127.0.0.1:8080/healthz
-cargo test
+bin/setup
+bin/run
 ```
+
+From another terminal:
+
+```sh
+curl http://127.0.0.1:8080/healthz
+```
+
+`bin/setup` checks native build tools, installs stable Rust via rustup if needed, resolves dependencies, and builds incrementally. Re-running it does not reinstall an existing working toolchain or regenerate an existing Cargo.lock. Native compiler installation is left to the user; no sudo or shell-profile edits are performed by the script. The first dependency resolution creates Cargo.lock, which should be committed. `bin/run` uses the same toolchain and locked dependencies, and runs in the foreground. Both scripts can be invoked from any working directory.
+
+```sh
+ONECABLE_PORT=8081 bin/run
+bin/run --release
+```
+
+To run the tests, use `rustup run stable cargo test --locked` (or `cargo test --locked` if using system Rust without rustup).
 
 The WebSocket endpoint is ws://127.0.0.1:8080/cable. Clients must negotiate actioncable-v1-json. Set ONECABLE_PORT to override the port.
 
