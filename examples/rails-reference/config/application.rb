@@ -3,7 +3,10 @@ require "rails"
 require "action_controller/railtie"
 require "action_cable/engine"
 
-Bundler.require(*Rails.groups)
+groups = Rails.groups
+groups = groups - [:rpc] if ENV["REFERENCE_ENGINE"] == "native"
+groups |= [:rpc] unless ENV["REFERENCE_ENGINE"] == "native"
+Bundler.require(*groups)
 
 module OnecableReference
   class Application < Rails::Application
@@ -14,5 +17,6 @@ module OnecableReference
     config.action_cable.disable_request_forgery_protection = false
     config.action_cable.url = ENV.fetch("REFERENCE_CABLE_URL", "ws://localhost:8082/cable")
     config.logger = ActiveSupport::Logger.new($stdout)
+    config.log_level = :warn if ENV['REFERENCE_BENCHMARK'] == '1'
   end
 end

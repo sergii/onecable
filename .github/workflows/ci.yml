@@ -614,3 +614,35 @@ jobs:
             cat crates/onecable-grpc/Cargo.lock
             echo GRPC_LOCKFILE_END
           fi
+
+  rails-comparative-benchmark:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '3.3.6'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.16.0'
+      - name: Install protobuf compiler
+        run: sudo apt-get update && sudo apt-get install -y protobuf-compiler
+      - name: Install locked Rails fixture
+        working-directory: examples/rails-reference
+        run: BUNDLE_FROZEN=true bundle install
+      - name: Prepare release engine and pinned comparison images
+        run: |
+          cargo build --release --locked --manifest-path crates/onecable-grpc/Cargo.toml
+          docker pull redis:7.4-alpine
+          docker pull anycable/anycable-go:1.6
+          docker image inspect redis:7.4-alpine anycable/anycable-go:1.6 --format '{{.RepoDigests}}'
+      - name: Compare real authenticated Rails workloads
+        run: python3 lab/rails-comparison.py --counts 100 1000 --rounds 20 --hold 6 --repeats 1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: real-rails-comparison
+          path: benchmark-results/rails/
+          if-no-files-found: warn
