@@ -60,7 +60,7 @@ async fn subscribe(client: &mut Client, id: &str) {
 
 #[tokio::test]
 async fn room_fanout_and_unsubscribe() {
-    for mode in [onecable::routing::RoutingMode::Global, onecable::routing::RoutingMode::Indexed, onecable::routing::RoutingMode::IndexedCompact] {
+    for mode in [onecable::routing::RoutingMode::Global, onecable::routing::RoutingMode::Indexed, onecable::routing::RoutingMode::IndexedCompact, onecable::routing::RoutingMode::IndexedLazy] {
     let (url, task) = start_with_mode(mode).await;
     let mut a = connect(&url).await;
     let mut b = connect(&url).await;
@@ -159,7 +159,7 @@ async fn accepts_message_larger_than_default_read_buffer() {
 
 #[tokio::test]
 async fn shared_delivery_preserves_distinct_identifiers_and_large_messages() {
-    for mode in [onecable::routing::RoutingMode::Global, onecable::routing::RoutingMode::Indexed, onecable::routing::RoutingMode::IndexedCompact] {
+    for mode in [onecable::routing::RoutingMode::Global, onecable::routing::RoutingMode::Indexed, onecable::routing::RoutingMode::IndexedCompact, onecable::routing::RoutingMode::IndexedLazy] {
         let (url, task) = start_with_delivery(mode, onecable::delivery::DeliveryMode::Shared).await;
         let mut a = connect(&url).await;
         let mut b = connect(&url).await;
@@ -237,5 +237,18 @@ async fn interned_subscriptions_preserve_distinct_identifiers_and_unsubscribe() 
     assert_eq!(receive(&mut a).await["identifier"], second);
     assert_eq!(receive(&mut b).await["identifier"], first);
     assert!(timeout(Duration::from_millis(150), a.next()).await.is_err());
+    task.abort();
+}
+
+#[tokio::test]
+async fn lazy_queue_preserves_welcome_heartbeat_and_first_subscription() {
+    let (url, task) = start_with_mode(onecable::routing::RoutingMode::IndexedLazy).await;
+    let mut client = connect(&url).await;
+    assert_eq!(receive(&mut client).await["type"], "ping");
+    let id = r#"{"channel":"DemoChannel","room":"lazy"}"#;
+    subscribe(&mut client, id).await;
+    let data = json!({"action":"speak","text":"first"}).to_string();
+    transmit(&mut client, json!({"command":"message","identifier":id,"data":data})).await;
+    assert_eq!(receive(&mut client).await, json!({"identifier":id,"message":{"text":"first"}}));
     task.abort();
 }

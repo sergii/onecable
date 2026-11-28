@@ -30,8 +30,10 @@ def wait_files(control, kind, workers, seconds, samples, pid, cg, phase):
         time.sleep(.5)
     raise RuntimeError(f"Timeout waiting for {kind}: {sum(p.exists() for p in paths)}/{workers}")
 
-def trial(service, count, per_shard, rooms, hold, memory, rate=0, duration=10, routing='indexed', allocator=None, intern=False):
+def trial(service, count, per_shard, rooms, hold, memory, rate=0, duration=10, routing='indexed', allocator=None, intern=False, active_per_shard=None):
     workers = count // per_shard
+    active_per_shard = per_shard if active_per_shard is None else active_per_shard
+    active_count = workers * active_per_shard
     run_id = "scale-" + uuid.uuid4().hex
     env = dict(os.environ, ONECABLE_READ_BUFFER_BYTES="4096", ONECABLE_ROUTING=routing,
                ONECABLE_DELIVERY="shared", ONECABLE_INTERN_SUBSCRIPTIONS="1" if intern else "0", LAB_SERVER_MEMORY=memory, LAB_SERVER_NOFILE="262144")
@@ -41,8 +43,8 @@ def trial(service, count, per_shard, rooms, hold, memory, rate=0, duration=10, r
     names = []
     samples = []
     rounds = rate * duration if rate else rooms
-    result = {"engine": service, "intern_subscriptions": intern if service == "onecable" else None, "routing": routing if service == "onecable" else None, "rate": rate, "rounds": rounds, "subscribers": count, "shards": workers,
-              "expected_connections": count + workers, "expected_deliveries": sum(count // rooms + (seq % rooms < count % rooms) for seq in range(rounds)),
+    result = {"engine": service, "intern_subscriptions": intern if service == "onecable" else None, "routing": routing if service == "onecable" else None, "rate": rate, "rounds": rounds, "subscribers": active_count, "idle_connections": count - active_count, "shards": workers,
+              "expected_connections": count + workers, "expected_deliveries": sum(active_count // rooms + (seq % rooms < active_count % rooms) for seq in range(rounds)),
               "server_memory_limit": memory, "status": "failed"}
     with tempfile.TemporaryDirectory(prefix="onecable-shards-") as directory:
         control = pathlib.Path(directory)
@@ -68,11 +70,11 @@ def trial(service, count, per_shard, rooms, hold, memory, rate=0, duration=10, r
                 compose("run", "-d", "--no-deps", "--name", name,
                         "-v", f"{control}:/control", "--entrypoint", "node",
                         "runner", "capacity-worker.mjs", f"ws://{service}:8080/cable",
-                        str(i), str(per_shard), str(rooms), run_id, env=env)
+                        str(i), str(per_shard), str(rooms), run_id, str(active_per_shard), env=env)
             ready = wait_files(control, "ready", workers, 180, samples, pid, cg, "connect")
             result["connections"] = sum(x["connections"] for x in ready)
             result["connect_ms"] = (time.monotonic() - start) * 1000
-            if result["connections"] != count + workers:
+            if result["connections"] != count + workers or sum(x["subscribers"] for x in ready) != active_count:
                 raise RuntimeError("Connection count mismatch")
             end = time.monotonic() + hold
             while time.monotonic() < end:
@@ -97,7 +99,7 @@ def trial(service, count, per_shard, rooms, hold, memory, rate=0, duration=10, r
                 accepted = publication.pop("accepted")
                 result["publisher"] = publication
                 result["accepted_publications"] = len(accepted)
-                result["accepted_deliveries"] = sum(count // rooms + (seq % rooms < count % rooms) for seq in accepted)
+                result["accepted_deliveries"] = sum(active_count // rooms + (seq % rooms < active_count % rooms) for seq in accepted)
                 put(control / "done.json", {"rounds": rounds, "accepted": accepted})
             else:
                 result["accepted_deliveries"] = result["expected_deliveries"]
@@ -114,7 +116,7 @@ def trial(service, count, per_shard, rooms, hold, memory, rate=0, duration=10, r
                 put(control / "done.json", {"rounds": rooms})
             reports = wait_files(control, "result", workers, 30, samples, pid, cg, "drain")
             result["worker_results"] = reports
-            for key in ("received", "missing", "unexpected", "duplicates", "wrongRoom", "disconnected"):
+            for key in ("received", "missing", "unexpected", "duplicates", "wrongRoom", "disconnected", "idleWithoutHeartbeat"):
                 result[key] = sum(x[key] for x in reports)
             result["drain_timed_out"] = any(x["drainTimedOut"] for x in reports)
             state = json.loads(cmd("docker", "inspect", info["Id"]))[0]["State"]
@@ -122,7 +124,7 @@ def trial(service, count, per_shard, rooms, hold, memory, rate=0, duration=10, r
             result["server_running"] = state.get("Running")
             result["unserved_expected_deliveries"] = result["expected_deliveries"] - result["received"]
             if (result["received"] == result["expected_deliveries"] and not any(result.get("publisher", {}).get(k, 0) for k in ("skipped", "httpErrors")) and not any(result[k] for k in
-                ("missing","unexpected","duplicates","wrongRoom","disconnected","drain_timed_out","oom_killed"))
+                ("missing","unexpected","duplicates","wrongRoom","disconnected","drain_timed_out","oom_killed","idleWithoutHeartbeat"))
                 and result["server_running"]):
                 result["status"] = "passed"
             put(control / "release.json", {})
@@ -153,7 +155,7 @@ def trial(service, count, per_shard, rooms, hold, memory, rate=0, duration=10, r
             result[f"post_last_{key}"] = statistics.median(post[-6:])
         values = [x[key] for x in samples if x[key] is not None]
         result[f"sampled_peak_{key}"] = max(values) if values else None
-    (OUT / f"capacity-{service}-{count}-{rate}-{routing}-{allocator or 'default'}-{int(intern)}.json").write_text(json.dumps({"result":result,"samples":samples},indent=2))
+    (OUT / f"capacity-{service}-{count}-{rate}-{routing}-{allocator or 'default'}-{int(intern)}-{active_per_shard}.json").write_text(json.dumps({"result":result,"samples":samples},indent=2))
     print("CAPACITY_RESULT "+json.dumps(result),flush=True)
     return result
 
@@ -167,12 +169,15 @@ def main():
     parser.add_argument("--rate",type=int,default=0)
     parser.add_argument("--duration",type=int,default=10)
     parser.add_argument("--engine",choices=["onecable","anycable","both"],default="both")
-    parser.add_argument("--routing",choices=["indexed","indexed-compact"],default="indexed")
+    parser.add_argument("--routing",choices=["indexed","indexed-compact","indexed-lazy"],default="indexed")
     parser.add_argument("--allocator",choices=["glibc","jemalloc","mimalloc"])
     parser.add_argument("--intern-subscriptions",action="store_true")
+    parser.add_argument("--active-per-shard",type=int)
     args=parser.parse_args()
     if not (1<=args.per_shard<=10000 and args.per_shard<=args.count<=100000 and args.count%args.per_shard==0 and 1<=args.rooms<=args.count and 5<=args.hold<=60):
         parser.error("Invalid capacity configuration")
+    if args.active_per_shard is not None and not 0 <= args.active_per_shard <= args.per_shard:
+        parser.error("active-per-shard must be 0..per-shard")
     if platform.system()!="Linux" or not pathlib.Path("/sys/fs/cgroup/cgroup.controllers").exists():
         raise SystemExit("Linux cgroup v2 required")
     if not (0 <= args.rate <= 1000 and 1 <= args.duration <= 30 and args.rate * args.duration <= 30000):
@@ -181,7 +186,7 @@ def main():
         parser.error("Receipt budget exceeded")
     OUT.mkdir(exist_ok=True)
     (OUT/"capacity-environment.json").write_text(json.dumps({"commit":cmd("git","rev-parse","HEAD"),"cpu":cmd("lscpu"),"kernel":platform.release(),"docker":cmd("docker","version"),"host_memory":pathlib.Path("/proc/meminfo").read_text()},indent=2))
-    results=[trial(service,args.count,args.per_shard,args.rooms,args.hold,args.memory,args.rate,args.duration,args.routing,args.allocator,args.intern_subscriptions) for service in (("onecable","anycable") if args.engine=="both" else (args.engine,))]
+    results=[trial(service,args.count,args.per_shard,args.rooms,args.hold,args.memory,args.rate,args.duration,args.routing,args.allocator,args.intern_subscriptions,args.active_per_shard) for service in (("onecable","anycable") if args.engine=="both" else (args.engine,))]
     if any(r["status"]!="passed" for r in results):
         raise SystemExit(1)
 

@@ -121,3 +121,11 @@ ONECABLE_INTERN_SUBSCRIPTIONS=1 is experimental and off by default. A shared poo
     python3 lab/capacity.py --count 50000 --per-shard 5000 --rooms 100 --hold 15 --memory 2g --engine onecable --intern-subscriptions
 
 Compare against the owned-string control with identical routing, payload sharing and read/write configuration. Three 10k repeats and one 50k capacity trial per mode. Unit tests cover exact sharing, final-reference cleanup and concurrent churn; WebSocket regression checks opaque identifiers, duplicate subscribe and unsubscribe. This is a low-cardinality workload; high-cardinality and long-running churn benchmarks are follow-ups. Do not change defaults before reviewing measurements.
+
+## Lazy indexed delivery queues
+
+ONECABLE_ROUTING=indexed-lazy is an opt-in experiment. It defers allocating the indexed connection's mpsc queue and lag notification until the first valid subscription. Before that, the routing receive future remains pending; the socket loop still accepts commands and sends heartbeats. After the first subscription, the queue is retained until disconnect, including after the final unsubscribe, preserving pending-event and lag-disconnect semantics. Queue capacity is unchanged (256) and this does not combine compact events or interning. It is not expected to save queue allocations for already subscribed sockets.
+
+    python3 lab/capacity.py --count 50000 --per-shard 5000 --active-per-shard 1000 --rooms 100 --hold 15 --memory 2g --engine onecable --routing indexed-lazy
+
+The sharded generator now supports an explicit number of subscribed clients per shard. Unsubscribed sockets must receive welcome, remain connected, receive at least one heartbeat, and receive no matching publication frames. Each shard still has one subscribed isolated sentinel. CI compares indexed vs indexed-lazy on 50,010 sockets, 10,000 or 50,000 active room subscriptions, ten sentinels, and one publication per room. All other configuration is held constant. This is a capacity and idle-memory experiment, not a latency or throughput test. Default stays indexed until evidence is reviewed.

@@ -20,6 +20,7 @@ pub enum RoutingMode {
     #[default]
     Indexed,
     IndexedCompact,
+    IndexedLazy,
 }
 
 #[derive(Clone)]
@@ -31,6 +32,7 @@ pub(crate) enum Bus {
 #[derive(Default)]
 pub(crate) struct Index {
     compact: bool,
+    lazy: bool,
     next_id: AtomicU64,
     rooms: Mutex<HashMap<String, HashMap<u64, Subscriber>>>,
 }
@@ -50,8 +52,7 @@ pub(crate) struct IndexedReceiver {
     index: Arc<Index>,
     id: u64,
     rooms: HashMap<String, usize>,
-    subscriber: Subscriber,
-    receiver: QueueReceiver,
+    queue: Option<(Subscriber, QueueReceiver)>,
 }
 
 #[derive(Clone)]
@@ -110,8 +111,9 @@ impl Bus {
     pub fn new(mode: RoutingMode) -> Self {
         match mode {
             RoutingMode::Global => Self::Global(broadcast::channel(QUEUE_CAPACITY).0),
-            RoutingMode::Indexed | RoutingMode::IndexedCompact => Self::Indexed(Arc::new(Index {
+            RoutingMode::Indexed | RoutingMode::IndexedCompact | RoutingMode::IndexedLazy => Self::Indexed(Arc::new(Index {
                 compact: matches!(mode, RoutingMode::IndexedCompact),
+                lazy: matches!(mode, RoutingMode::IndexedLazy),
                 ..Index::default()
             })),
         }
@@ -121,19 +123,12 @@ impl Bus {
         match self {
             Self::Global(sender) => Receiver::Global(sender.subscribe()),
             Self::Indexed(index) => {
-                let (sender, receiver) = if index.compact {
-                    let (sender, receiver) = mpsc::channel(QUEUE_CAPACITY);
-                    (QueueSender::Shared(sender), QueueReceiver::Shared(receiver))
-                } else {
-                    let (sender, receiver) = mpsc::channel(QUEUE_CAPACITY);
-                    (QueueSender::Owned(sender), QueueReceiver::Owned(receiver))
-                };
+                let queue = (!index.lazy).then(|| new_queue(index.compact));
                 Receiver::Indexed(IndexedReceiver {
                     index: index.clone(),
                     id: index.next_id.fetch_add(1, Ordering::Relaxed),
                     rooms: HashMap::new(),
-                    subscriber: Subscriber { sender, lagged: Arc::new(Notify::new()) },
-                    receiver,
+                    queue,
                 })
             }
         }
@@ -166,15 +161,28 @@ impl Bus {
     }
 }
 
+fn new_queue(compact: bool) -> (Subscriber, QueueReceiver) {
+    let (sender, receiver) = if compact {
+        let (sender, receiver) = mpsc::channel(QUEUE_CAPACITY);
+        (QueueSender::Shared(sender), QueueReceiver::Shared(receiver))
+    } else {
+        let (sender, receiver) = mpsc::channel(QUEUE_CAPACITY);
+        (QueueSender::Owned(sender), QueueReceiver::Owned(receiver))
+    };
+    (Subscriber { sender, lagged: Arc::new(Notify::new()) }, receiver)
+}
+
 impl Receiver {
     pub fn subscribe(&mut self, room: &str) {
         if let Self::Indexed(inner) = self {
+            let compact = inner.index.compact;
+            let (subscriber, _) = inner.queue.get_or_insert_with(|| new_queue(compact));
             let count = inner.rooms.entry(room.to_owned()).or_default();
             *count += 1;
             if *count == 1 {
                 inner.index.rooms.lock().expect("routing lock poisoned")
                     .entry(room.to_owned()).or_default()
-                    .insert(inner.id, inner.subscriber.clone());
+                    .insert(inner.id, subscriber.clone());
             }
         }
     }
@@ -197,10 +205,17 @@ impl Receiver {
                 broadcast::error::RecvError::Lagged(_) => ReceiveError::Lagged,
                 broadcast::error::RecvError::Closed => ReceiveError::Closed,
             }),
-            Self::Indexed(inner) => tokio::select! {
-                biased;
-                _ = inner.subscriber.lagged.notified() => Err(ReceiveError::Lagged),
-                event = inner.receiver.recv() => event.ok_or(ReceiveError::Closed),
+            Self::Indexed(inner) => {
+                // This future is cancelled when an incoming subscription wins the select.
+                // No queue is needed until the connection actually subscribes.
+                let Some((subscriber, receiver)) = inner.queue.as_mut() else {
+                    return std::future::pending().await;
+                };
+                tokio::select! {
+                    biased;
+                    _ = subscriber.lagged.notified() => Err(ReceiveError::Lagged),
+                    event = receiver.recv() => event.ok_or(ReceiveError::Closed),
+                }
             },
         }
     }
@@ -267,6 +282,32 @@ mod tests {
             bus.publish(event("a"));
         }
         assert!(matches!(a.recv().await, Err(ReceiveError::Lagged)));
+    }
+
+    #[tokio::test]
+    async fn lazy_queue_allocates_only_on_first_subscription() {
+        let bus = Bus::new(RoutingMode::IndexedLazy);
+        let mut a = bus.connect();
+        assert!(matches!(&a, Receiver::Indexed(inner) if inner.queue.is_none()));
+        assert_eq!(bus.publish(event("a")), 0);
+        assert!(timeout(Duration::from_millis(20), a.recv()).await.is_err());
+        a.subscribe("a");
+        assert!(matches!(&a, Receiver::Indexed(inner) if inner.queue.is_some()));
+        assert_eq!(bus.publish(event("a")), 1);
+        assert_eq!(a.recv().await.unwrap().room, "a");
+        a.unsubscribe("a");
+        assert_eq!(bus.publish(event("a")), 0);
+        // Retain the existing queue and lag state until disconnect.
+        assert!(matches!(&a, Receiver::Indexed(inner) if inner.queue.is_some()));
+        a.subscribe("b");
+        assert_eq!(bus.publish(event("b")), 1);
+        assert_eq!(a.recv().await.unwrap().room, "b");
+        for _ in 0..=QUEUE_CAPACITY {
+            bus.publish(event("b"));
+        }
+        assert!(matches!(a.recv().await, Err(ReceiveError::Lagged)));
+        drop(a);
+        assert_eq!(bus.publish(event("b")), 0);
     }
 
     #[tokio::test]
