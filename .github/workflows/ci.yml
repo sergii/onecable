@@ -130,3 +130,31 @@ jobs:
         run: docker compose logs --no-color
       - if: always()
         run: docker compose down
+
+  capacity:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        count: [25000, 50000]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare release images
+        run: |
+          docker compose build onecable
+          docker compose --profile tools pull anycable runner
+      - name: Sharded capacity probe
+        env:
+          COUNT: ${{ matrix.count }}
+        run: python3 lab/capacity.py --count "$COUNT" --per-shard 5000 --rooms 100 --hold 15 --memory 2g
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-capacity-${{ matrix.count }}
+          path: benchmark-results/
+          if-no-files-found: warn
+      - if: always()
+        run: docker compose logs --no-color
+      - if: always()
+        run: docker compose down

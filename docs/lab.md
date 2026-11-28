@@ -70,3 +70,12 @@ The open-loop runner schedules offers independently of prior HTTP acknowledgemen
     python3 lab/benchmark.py --suite scale --counts 10000 --rooms 100 --repeats 1 --hold 6 --rounds 3000 --open-loop-rate 300 --payload-bytes 256 --batch-size 100 --warmup
 
 Output distinguishes offered/accepted publications, HTTP errors, skipped offers, expected/received/missing deliveries, wrong-room and duplicate deliveries, disconnects, actual-offer latency and scheduled-offer latency (including scheduler lag for issued requests). Failed load levels preserve JSON results and fail the CI job. Open-loop mode does not run the post-test reconnect/private-delivery scenarios; those remain in the sequential suites. A failed level can reflect a load-generator bottleneck rather than server saturation. A ten-second trial is a rate probe, not proof of long-duration sustainable capacity. Rate matrix jobs use different runners, so compare engines within a rate, not across hosts without repetition.
+
+## Sharded capacity above 10k
+
+The capacity probe uses independently addressed Docker client containers, each with 5,000 subscriptions plus an isolated sentinel. A host coordinator waits until all shards confirm their subscriptions, samples server memory for 15 seconds, publishes one message per room and verifies every expected receipt, duplicates, room isolation and connection liveness. It records per-shard results, OOM state, server RSS/cgroup time series and connect time (including client-container launch). No cross-process latency or sustained throughput claim is made.
+
+    python3 lab/capacity.py --count 25000 --per-shard 5000 --rooms 100 --hold 15 --memory 2g
+    python3 lab/capacity.py --count 50000 --per-shard 5000 --rooms 100 --hold 15 --memory 2g
+
+The server limit is 2 CPU / 2 GiB, with 262144 file descriptors, identical for both engines. This differs from the historical 512 MiB cap, which remains the ordinary Lab default. The worker limit remains 65536 descriptors. CI runs 25k and 50k independently. The CLI supports a future explicit 100k probe, but that target is not yet scheduled or proven and may require a larger host and memory limit. Host-level resource contention and client failures are not evidence of a server capacity limit. All worker containers are removed after each variant.

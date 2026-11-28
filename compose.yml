@@ -12,11 +12,11 @@ services:
     ports:
       - "127.0.0.1:8081:8080"
     cpus: 2
-    mem_limit: 512m
+    mem_limit: "${LAB_SERVER_MEMORY:-512m}"
     ulimits:
       nofile:
-        soft: 65536
-        hard: 65536
+        soft: ${LAB_SERVER_NOFILE:-65536}
+        hard: ${LAB_SERVER_NOFILE:-65536}
   anycable:
     image: ${ANYCABLE_IMAGE:-anycable/anycable-go:1.6}
     environment:
@@ -27,11 +27,11 @@ services:
       # Internal benchmark clients may not send Origin; the gateway checks browser Origin.
       ANYCABLE_ALLOWED_ORIGINS: ""
     cpus: 2
-    mem_limit: 512m
+    mem_limit: "${LAB_SERVER_MEMORY:-512m}"
     ulimits:
       nofile:
-        soft: 65536
-        hard: 65536
+        soft: ${LAB_SERVER_NOFILE:-65536}
+        hard: ${LAB_SERVER_NOFILE:-65536}
   lab:
     image: nginx:1.28-alpine
     depends_on:

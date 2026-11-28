@@ -1,0 +1,147 @@
+#!/usr/bin/env python3
+"""Sharded single-node capacity probe; no cross-process latency claims."""
+import argparse
+import json
+import os
+import pathlib
+import platform
+import subprocess
+import tempfile
+import time
+import urllib.request
+import uuid
+from benchmark import OUT, compose, cmd, inspect, wait_health, cgroup_for, sample, median_metric
+
+def put(path, data):
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(data))
+    tmp.replace(path)
+
+def wait_files(control, kind, workers, seconds, samples, pid, cg, phase):
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        errors = list(control.glob("*-error.json"))
+        if errors:
+            raise RuntimeError("; ".join(p.read_text() for p in errors))
+        paths = [control / f"{i}-{kind}.json" for i in range(workers)]
+        if all(p.exists() for p in paths):
+            return [json.loads(p.read_text()) for p in paths]
+        samples.append(sample(pid, cg, phase))
+        time.sleep(.5)
+    raise RuntimeError(f"Timeout waiting for {kind}: {sum(p.exists() for p in paths)}/{workers}")
+
+def trial(service, count, per_shard, rooms, hold, memory):
+    workers = count // per_shard
+    run_id = "scale-" + uuid.uuid4().hex
+    env = dict(os.environ, ONECABLE_READ_BUFFER_BYTES="4096", ONECABLE_ROUTING="indexed",
+               ONECABLE_DELIVERY="shared", LAB_SERVER_MEMORY=memory, LAB_SERVER_NOFILE="262144")
+    names = []
+    samples = []
+    result = {"engine": service, "subscribers": count, "shards": workers,
+              "expected_connections": count + workers, "expected_deliveries": count,
+              "server_memory_limit": memory, "status": "failed"}
+    with tempfile.TemporaryDirectory(prefix="onecable-shards-") as directory:
+        control = pathlib.Path(directory)
+        control.chmod(0o777)
+        try:
+            compose("stop", "anycable" if service == "onecable" else "onecable", env=env)
+            compose("up", "-d", "--no-deps", "--force-recreate", service, env=env)
+            info = inspect(service)
+            result["image_id"] = info["Image"]
+            result["memory_limit_bytes"] = info["HostConfig"]["Memory"]
+            wait_health(service, info)
+            pid = info["State"]["Pid"]
+            cg = cgroup_for(pid)
+            for _ in range(4):
+                samples.append(sample(pid, cg, "idle"))
+                time.sleep(.5)
+            start = time.monotonic()
+            for i in range(workers):
+                name = f"{run_id}-{i}"
+                names.append(name)
+                compose("run", "-d", "--no-deps", "--name", name,
+                        "-v", f"{control}:/control", "--entrypoint", "node",
+                        "runner", "capacity-worker.mjs", f"ws://{service}:8080/cable",
+                        str(i), str(per_shard), str(rooms), run_id, env=env)
+            ready = wait_files(control, "ready", workers, 180, samples, pid, cg, "connect")
+            result["connections"] = sum(x["connections"] for x in ready)
+            result["connect_ms"] = (time.monotonic() - start) * 1000
+            if result["connections"] != count + workers:
+                raise RuntimeError("Connection count mismatch")
+            end = time.monotonic() + hold
+            while time.monotonic() < end:
+                samples.append(sample(pid, cg, "hold"))
+                time.sleep(.5)
+            address = next(iter(info["NetworkSettings"]["Networks"].values()))["IPAddress"]
+            port = 8080 if service == "onecable" else 8090
+            for seq in range(rooms):
+                body = json.dumps({"stream": f"{run_id}-{seq}", "data": json.dumps(
+                    {"run": run_id, "seq": seq, "text": "x" * 256})}).encode()
+                req = urllib.request.Request(f"http://{address}:{port}/_broadcast",
+                    data=body, headers={"Content-Type": "application/json"}, method="POST")
+                with urllib.request.urlopen(req, timeout=10) as response:
+                    if not 200 <= response.status < 300:
+                        raise RuntimeError(f"HTTP {response.status}")
+                samples.append(sample(pid, cg, "publish"))
+                time.sleep(.05)
+            put(control / "done.json", {"rounds": rooms})
+            reports = wait_files(control, "result", workers, 30, samples, pid, cg, "drain")
+            result["worker_results"] = reports
+            for key in ("received", "missing", "unexpected", "duplicates", "wrongRoom", "disconnected"):
+                result[key] = sum(x[key] for x in reports)
+            result["drain_timed_out"] = any(x["drainTimedOut"] for x in reports)
+            state = json.loads(cmd("docker", "inspect", info["Id"]))[0]["State"]
+            result["oom_killed"] = state.get("OOMKilled")
+            result["server_running"] = state.get("Running")
+            if (result["received"] == count and not any(result[k] for k in
+                ("missing","unexpected","duplicates","wrongRoom","disconnected","drain_timed_out","oom_killed"))
+                and result["server_running"]):
+                result["status"] = "passed"
+            put(control / "release.json", {})
+            for name in names:
+                if cmd("docker", "wait", name) != "0":
+                    result["status"] = "failed"
+            for _ in range(6):
+                samples.append(sample(pid, cg, "post"))
+                time.sleep(.5)
+        except Exception as exc:
+            result["error"] = str(exc)
+            if "info" in locals():
+                try:
+                    state = json.loads(cmd("docker", "inspect", info["Id"]))[0]["State"]
+                    result["oom_killed"] = state.get("OOMKilled")
+                    result["server_running"] = state.get("Running")
+                except Exception:
+                    pass
+        finally:
+            for name in names:
+                subprocess.run(["docker","rm","-f",name],check=False,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+    for key in ("rss_bytes","cgroup_bytes","anon_bytes","socket_bytes"):
+        for phase in ("idle","hold","post"):
+            result[f"{phase}_{key}"] = median_metric(samples,phase,key)
+        values = [x[key] for x in samples if x[key] is not None]
+        result[f"sampled_peak_{key}"] = max(values) if values else None
+    (OUT / f"capacity-{service}-{count}.json").write_text(json.dumps({"result":result,"samples":samples},indent=2))
+    print("CAPACITY_RESULT "+json.dumps(result),flush=True)
+    return result
+
+def main():
+    parser=argparse.ArgumentParser()
+    parser.add_argument("--count",type=int,required=True)
+    parser.add_argument("--per-shard",type=int,default=5000)
+    parser.add_argument("--rooms",type=int,default=100)
+    parser.add_argument("--hold",type=int,default=15)
+    parser.add_argument("--memory",default="2g")
+    args=parser.parse_args()
+    if not (1<=args.per_shard<=10000 and args.per_shard<=args.count<=100000 and args.count%args.per_shard==0 and 1<=args.rooms<=args.count and 5<=args.hold<=60):
+        parser.error("Invalid capacity configuration")
+    if platform.system()!="Linux" or not pathlib.Path("/sys/fs/cgroup/cgroup.controllers").exists():
+        raise SystemExit("Linux cgroup v2 required")
+    OUT.mkdir(exist_ok=True)
+    (OUT/"capacity-environment.json").write_text(json.dumps({"commit":cmd("git","rev-parse","HEAD"),"cpu":cmd("lscpu"),"kernel":platform.release(),"docker":cmd("docker","version")},indent=2))
+    results=[trial(service,args.count,args.per_shard,args.rooms,args.hold,args.memory) for service in ("onecable","anycable")]
+    if any(r["status"]!="passed" for r in results):
+        raise SystemExit(1)
+
+if __name__=="__main__":
+    main()
