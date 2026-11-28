@@ -30,3 +30,17 @@ The test uses a Rust protocol client, not the official browser client yet. It do
 The browser conformance test uses the JavaScript asset installed by the pinned actioncable Rails gem (not an independently implemented wire client). Playwright launches Chromium, sets a local-only fixture cookie, loads the official client bundle, and exercises createConsumer, subscriptions.create, perform, unsubscribe and disconnect. It checks invalid authentication, two authorized users, cross-user subscription rejection, direct transmissions and Rails callback evidence. Cookies and header tokens must agree if both are present. These fixed credentials are test fixtures, not a production authentication design.
 
 CI runs this only after the direct RPC and Rust WebSocket conformance steps pass. It uses a separate local process on port 8082; no broker is exercised and no claim about Turbo Streams or cross-process broadcast compatibility is made.
+
+## Redis / Valkey broadcast experiment
+
+The authenticated executable optionally subscribes to an AnyCable-compatible Redis Pub/Sub channel:
+
+    ONECABLE_REDIS_URL=redis://127.0.0.1:6379 cargo run --manifest-path crates/onecable-grpc/Cargo.toml
+
+Start the Ruby RPC fixture separately. With Redis/Valkey on loopback and a subscribed client, publish from a separate Rails process using ordinary ActionCable.server.broadcast:
+
+    ANYCABLE_REDIS_URL=redis://127.0.0.1:6379 examples/rails-reference/bin/broadcast orders:alice '{"status":"completed"}'
+
+The default channel is __anycable__; align ONECABLE_REDIS_CHANNEL and ANYCABLE_REDIS_CHANNEL if overridden. The subscriber acknowledges subscription before serving WebSockets. Single and batched envelopes are supported; invalid or unsupported metadata is rejected rather than ignoring exclusion instructions. JSON payloads are decoded, plain text becomes a JSON string. No public publish endpoint. If the subscription ends, the experimental executable exits nonzero. There is no automatic reconnect, replay, recovery, TLS, remote broker support or guaranteed delivery. The protocol reader can allocate incoming Redis frames before the application-level size check; use a trusted broker. Pub/Sub is at-most-once.
+
+CI tests real Ruby broadcasts against Redis 7.4 and Valkey 8 containers using two authenticated WebSocket clients. The new pinned Redis crate/gem require one dependency resolution against the existing lockfiles; temporarily allow that in CI, then commit the exact resolved locks and restore frozen installs. Existing no-broker integration remains intact. Pending verification.

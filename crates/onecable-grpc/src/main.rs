@@ -1,7 +1,7 @@
 //! Local-only authenticated Rails RPC demonstration.
 use std::{net::{IpAddr, SocketAddr}, sync::Arc, time::Duration};
 use onecable::authenticated::{self, AuthConfig};
-use onecable_grpc::GrpcBackend;
+use onecable_grpc::{GrpcBackend, broker::RedisIngress};
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -25,6 +25,17 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
     let listener = tokio::net::TcpListener::bind(address).await?;
     eprintln!("Onecable authenticated local server listening at {}", listener.local_addr()?);
-    authenticated::serve(listener, Arc::new(backend), config).await?;
+    if let Ok(redis_url) = std::env::var("ONECABLE_REDIS_URL") {
+        let channel = std::env::var("ONECABLE_REDIS_CHANNEL").unwrap_or_else(|_| "__anycable__".into());
+        let ingress = RedisIngress::connect(&redis_url, channel).await
+            .map_err(std::io::Error::other)?;
+        let (router, publisher) = authenticated::app(Arc::new(backend), config);
+        tokio::select! {
+            result = axum::serve(listener, router) => result?,
+            result = ingress.run(publisher) => result.map_err(std::io::Error::other)?,
+        }
+    } else {
+        authenticated::serve(listener, Arc::new(backend), config).await?;
+    }
     Ok(())
 }

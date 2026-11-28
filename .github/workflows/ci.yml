@@ -461,6 +461,8 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - name: Install protobuf compiler
         run: sudo apt-get update && sudo apt-get install -y protobuf-compiler
+      - name: Resolve newly added Redis dependencies (temporary bootstrap)
+        run: cargo check --manifest-path crates/onecable-grpc/Cargo.toml --all-targets
       - name: Test RPC adapter with locked dependencies
         run: cargo test --locked --manifest-path crates/onecable-grpc/Cargo.toml
       - name: Record resolved lockfile for review
@@ -495,7 +497,9 @@ jobs:
       - name: Resolve fixture gems
         working-directory: examples/rails-reference
         run: |
-          BUNDLE_FROZEN=true bundle install
+          bundle install
+      - name: Resolve newly added Redis dependencies (temporary bootstrap)
+        run: cargo check --manifest-path crates/onecable-grpc/Cargo.toml --all-targets
       - name: Start real Rails RPC server
         run: |
           mkdir -p examples/rails-reference/tmp
@@ -555,3 +559,62 @@ jobs:
             examples/rails-reference/Gemfile.lock
             examples/rails-reference/tmp/
           if-no-files-found: warn
+
+  rails-broker:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        broker: [redis:7.4-alpine, valkey/valkey:8-alpine]
+    services:
+      broker:
+        image: ${{ matrix.broker }}
+        ports:
+          - 6379:6379
+    env:
+      ONECABLE_RAILS_RPC_URL: http://127.0.0.1:50051
+      ANYCABLE_REDIS_URL: redis://127.0.0.1:6379
+      ANYCABLE_REDIS_CHANNEL: __anycable__
+      REFERENCE_EVENTS_PATH: ${{ github.workspace }}/examples/rails-reference/tmp/reference-events.jsonl
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '3.3.6'
+      - name: Install protobuf compiler
+        run: sudo apt-get update && sudo apt-get install -y protobuf-compiler
+      - name: Resolve fixture gems (temporary bootstrap)
+        working-directory: examples/rails-reference
+        run: bundle install
+      - name: Resolve Rust dependencies (temporary bootstrap)
+        run: cargo check --manifest-path crates/onecable-grpc/Cargo.toml --all-targets
+      - name: Start real Rails RPC server
+        run: |
+          mkdir -p examples/rails-reference/tmp
+          examples/rails-reference/bin/rpc > examples/rails-reference/tmp/rpc.log 2>&1 &
+          for attempt in $(seq 1 60); do
+            if (echo > /dev/tcp/127.0.0.1/50051) 2>/dev/null; then exit 0; fi
+            sleep 1
+          done
+          cat examples/rails-reference/tmp/rpc.log
+          exit 1
+      - name: Real Rails broadcast to authenticated WebSockets
+        run: cargo test --locked --manifest-path crates/onecable-grpc/Cargo.toml --test rails_broker -- --ignored --test-threads=1
+      - name: Record fixture evidence
+        if: always()
+        run: |
+          for path in examples/rails-reference/tmp/rpc.log examples/rails-reference/tmp/reference-events.jsonl; do
+            if [ -f "$path" ]; then cat "$path"; fi
+          done
+          if [ -f examples/rails-reference/Gemfile.lock ]; then
+            echo RAILS_LOCKFILE_BEGIN
+            cat examples/rails-reference/Gemfile.lock
+            echo RAILS_LOCKFILE_END
+          fi
+          if [ -f crates/onecable-grpc/Cargo.lock ]; then
+            echo GRPC_LOCKFILE_BEGIN
+            cat crates/onecable-grpc/Cargo.lock
+            echo GRPC_LOCKFILE_END
+          fi

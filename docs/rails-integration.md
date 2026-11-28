@@ -55,3 +55,5 @@ Added a gated official Action Cable JavaScript client conformance test using Chr
 ## First successful real Rails end-to-end run
 
 Run https://github.com/sergii/onecable/actions/runs/46099755801 on commit ae0f9b059f69a0e3c597880f226ce757482d3141 passed test, lab, grpc-adapter and rails-rpc jobs. Both direct Rails RPC and full Rust WebSocket-to-Rails tests passed. The gRPC timeout regression passed. The two lockfiles below were recovered verbatim from the successful job logs, not generated manually; subsequent CI uses locked Rust and frozen Bundler installs. Browser client test is a new gated follow-up and was not part of this successful run. Broker and production hardening are still absent.
+
+Added an optional local Redis Pub/Sub ingress (AnyCable publication format) and Redis/Valkey integration matrix. The authenticated executable subscribes before serving and exits on stream termination. No recovery or TLS yet. New Redis dependencies require a one-time lockfile update; CI bootstrap is explicitly temporary. Broker and browser tests remain pending.
