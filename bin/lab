@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(cd -- "$(dirname -- "$0")/.." && pwd)"
+docker compose version >/dev/null
+case "${1:-up}" in
+  up) docker compose up -d --build onecable anycable lab; echo "Lab: http://localhost:8099" ;;
+  down) docker compose down ;;
+  test) docker compose run --rm --no-deps runner "${2:-10}" ;;
+  stats) docker stats $(docker compose ps -q onecable anycable) ;;
+  logs) docker compose logs -f onecable anycable ;;
+  *) echo "Usage: bin/lab [up|down|test [count]|stats|logs]" >&2; exit 1 ;;
+esac

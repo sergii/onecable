@@ -1,0 +1,16 @@
+# Comparison lab
+
+Use native bin/run for fast development. Use bin/lab up for both engines in Linux containers on the same Docker host. The official AnyCable OSS 1.6 image is configurable with ANYCABLE_IMAGE. The 1.6 tag is mutable; record image digests and Rust build toolchain for published benchmarks. No Pro code or license is used.
+
+- Lab UI: http://localhost:8099
+- Onecable manual Playground: http://localhost:8081/playground
+- AnyCable WebSocket: ws://localhost:8082/cable
+- bin/lab test 10 (or 100, 1000): direct container-to-container runner, no browser proxy
+- bin/lab stats: real container CPU, memory and networking
+- bin/lab down: stop without deleting source
+
+Both servers have 2 CPU and 512 MiB limits and equal file descriptor limits. The comparison uses public $pubsub subscriptions and HTTP broadcasts with the same payload, five sequential broadcasts, room isolation and reconnect. The result counts expected deliveries and measures latency from the start of HTTP publication to client receipt. Tests fail on missing delivery. The browser includes reverse-proxy and browser overhead. The CLI excludes that proxy, but still measures publisher and client overhead. These are smoke tests, not saturated throughput benchmarks. Do not compare native debug Onecable against release AnyCable.
+
+Local only: unauthenticated servers, all published ports bound to loopback. Do not deploy publicly. The comparison does not include Rails RPC, Turbo, distributed state, official Action Cable client or durable delivery. Both engines must implement equivalent functionality before full Rails benchmarks.
+
+References: https://docs.anycable.io/quickstart and https://docs.anycable.io/anycable-go/options.

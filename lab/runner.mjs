@@ -1,0 +1,91 @@
+// Shared by the browser and Node CLI. One workload for both engines.
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+const deadline = 10000;
+function assert(condition, message) { if (!condition) throw new Error(message); }
+function waitFor(predicate, label, ms=deadline) {
+  return new Promise((resolve,reject)=>{
+    const start=performance.now();
+    function poll(){
+      if(predicate()) return resolve();
+      if(performance.now()-start>=ms) return reject(new Error("Timeout: "+label));
+      setTimeout(poll,10);
+    }
+    poll();
+  });
+}
+function client(url, room) {
+  const id=JSON.stringify({channel:"$pubsub",stream_name:room});
+  const ws=new WebSocket(url,"actioncable-v1-json");
+  const c={ws,id,ready:false,confirmed:false,closed:false,error:false,received:new Map(),duplicates:0};
+  ws.addEventListener("message",event=>{
+    const frame=JSON.parse(event.data);
+    if(frame.type==="welcome"){
+      c.ready=true; ws.send(JSON.stringify({command:"subscribe",identifier:id}));
+    } else if(frame.type==="confirm_subscription" && frame.identifier===id) c.confirmed=true;
+    else if(frame.identifier===id && frame.message?.token){
+      if(c.received.has(frame.message.token)) c.duplicates++;
+      else c.received.set(frame.message.token,performance.now());
+    }
+  });
+  ws.addEventListener("error",()=>{c.error=true;});
+  ws.addEventListener("close",()=>{c.closed=true;});
+  return c;
+}
+async function publish(url,room,token){
+  const start=performance.now();
+  const response=await fetch(url,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({stream:room,data:JSON.stringify({token,text:"Onecable Lab"})}),signal:AbortSignal.timeout(deadline)});
+  assert(response.ok,"Broadcast HTTP "+response.status);
+  await response.text();
+  return start;
+}
+function quantile(values,p){return values.length?values[Math.max(0,Math.ceil(values.length*p)-1)]:null;}
+export async function run({ws,http},count=10,report=()=>{}){
+  assert(Number.isInteger(count)&&count>=2&&count<=1000,"Connection count must be 2..1000");
+  const suffix=Date.now().toString(36)+Math.random().toString(36).slice(2);
+  const room="lab-"+suffix, other=room+"-isolated", clients=[];
+  const start=performance.now();
+  try{
+    // Ramp in small batches to avoid overwhelming the load generator.
+    for(let i=0;i<count;i+=25){
+      const batch=Array.from({length:Math.min(25,count-i)},()=>client(ws,room));
+      clients.push(...batch);
+      await waitFor(()=>batch.every(c=>c.confirmed||c.closed||c.error),"subscriptions");
+      assert(batch.every(c=>c.confirmed&&!c.closed&&!c.error),"Subscription failed");
+    }
+    const isolated=client(ws,other);clients.push(isolated);
+    await waitFor(()=>isolated.confirmed||isolated.closed||isolated.error,"isolated subscription");
+    assert(isolated.confirmed,"Isolated subscription failed");
+    const connectMs=performance.now()-start;
+    report("Connected and subscribed: "+clients.length);
+    const targets=clients.slice(0,count), samples=[];
+    for(let round=0;round<5;round++){
+      const token=suffix+"-"+round;
+      const sentAt=await publish(http,room,token);
+      await waitFor(()=>targets.every(c=>c.received.has(token)),"fan-out "+round);
+      for(const c of targets)samples.push(c.received.get(token)-sentAt);
+      assert(!isolated.received.has(token),"Cross-room delivery");
+    }
+    await sleep(250);
+    assert(isolated.received.size===0,"Late cross-room delivery");
+    assert(clients.every(c=>c.duplicates===0&&!c.closed&&!c.error),"Duplicate or disconnected client");
+    report("Fan-out and room isolation passed");
+    const privateToken=suffix+"-private";
+    await publish(http,other,privateToken);
+    await waitFor(()=>isolated.received.has(privateToken),"private delivery");
+    await sleep(250);
+    assert(targets.every(c=>!c.received.has(privateToken)),"Private message leaked");
+    const old=targets[0];old.ws.close();
+    await waitFor(()=>old.closed,"disconnect");
+    const replacement=client(ws,room);clients.push(replacement);
+    await waitFor(()=>replacement.confirmed||replacement.closed||replacement.error,"reconnect");
+    assert(replacement.confirmed,"Reconnect failed");
+    const reconnectToken=suffix+"-reconnect";
+    await publish(http,room,reconnectToken);
+    await waitFor(()=>replacement.received.has(reconnectToken),"reconnect delivery");
+    report("Private delivery and reconnect passed");
+    samples.sort((a,b)=>a-b);
+    return {status:"passed",connections:count+1,connectMs,deliveries:samples.length,p50:quantile(samples,.5),p95:quantile(samples,.95),p99:quantile(samples,.99)};
+  }finally{
+    for(const c of clients)if(c.ws.readyState<2)c.ws.close();
+  }
+}

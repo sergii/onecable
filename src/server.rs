@@ -10,9 +10,10 @@ use axum::{
     },
     http::{header, HeaderMap, StatusCode},
     response::{Html, IntoResponse, Response},
-    routing::get,
-    Router,
+    routing::{get, post},
+    Json, Router,
 };
+use serde::Deserialize;
 use serde_json::{json, Value};
 use tokio::sync::broadcast;
 
@@ -38,6 +39,7 @@ pub fn app() -> Router {
     Router::new()
         .route("/healthz", get(|| async { "ok" }))
         .route("/cable", get(upgrade))
+        .route("/_broadcast", post(publish))
         .route("/playground", get(|| async { Html(include_str!("../assets/playground.html")) }))
         .with_state(AppState { events })
 }
@@ -125,7 +127,7 @@ async fn connection(mut socket: WebSocket, state: AppState) {
                                 let response = if subscriptions.contains_key(&identifier) {
                                     protocol::confirm(&identifier)
                                 } else if subscriptions.len() < MAX_SUBSCRIPTIONS {
-                                    match protocol::demo_room(&identifier) {
+                                    match protocol::demo_room(&identifier).or_else(|| protocol::pubsub_room(&identifier)) {
                                         Some(room) => {
                                             subscriptions.insert(identifier.clone(), room);
                                             protocol::confirm(&identifier)
@@ -144,7 +146,7 @@ async fn connection(mut socket: WebSocket, state: AppState) {
                                 if let (Some(room), Ok(payload)) =
                                     (subscriptions.get(&identifier), serde_json::from_str::<Value>(&data))
                                 {
-                                    if payload.get("action").and_then(Value::as_str) == Some("speak") {
+                                    if protocol::demo_room(&identifier).is_some() && payload.get("action").and_then(Value::as_str) == Some("speak") {
                                         let _ = state.events.send(Event {
                                             room: room.clone(),
                                             payload: json!({"text": payload.get("text").cloned().unwrap_or(Value::Null)}),
@@ -178,4 +180,24 @@ async fn connection(mut socket: WebSocket, state: AppState) {
             }
         }
     }
+}
+
+#[derive(Deserialize)]
+struct Publication {
+    stream: String,
+    data: String,
+}
+
+async fn publish(
+    State(state): State<AppState>,
+    Json(publication): Json<Publication>,
+) -> StatusCode {
+    if !protocol::valid_room(&publication.stream) || publication.data.len() > MAX_FRAME_BYTES {
+        return StatusCode::BAD_REQUEST;
+    }
+    let Ok(payload) = serde_json::from_str::<Value>(&publication.data) else {
+        return StatusCode::BAD_REQUEST;
+    };
+    let _ = state.events.send(Event { room: publication.stream, payload });
+    StatusCode::CREATED
 }

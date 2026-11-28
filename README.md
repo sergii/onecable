@@ -36,7 +36,7 @@ The WebSocket endpoint is ws://127.0.0.1:8080/cable. Clients must negotiate acti
 
 Open http://localhost:8080/playground (or your configured port) for three independent WebSocket clients, room isolation, manual subscriptions, message delivery and a bounded protocol event log. The counters reflect only the current browser page, not server metrics.
 
-The only supported channel is DemoChannel with a room parameter. For example, from a browser developer console on http://localhost:3000 or http://localhost:8080:
+The manual Playground uses DemoChannel with a room parameter. For example, from a browser developer console on http://localhost:3000 or http://localhost:8080:
 
 ```javascript
 const ws = new WebSocket("ws://127.0.0.1:8080/cable", "actioncable-v1-json");
@@ -59,13 +59,17 @@ ws.onmessage = ({ data }) => {
 
 Open multiple connections to the same room to observe local fan-out.
 
+## Docker comparison lab
+
+Run `bin/lab up` to start both Onecable (release) and official AnyCable OSS. Open http://localhost:8099 for automated scenarios. Use `bin/lab test 100` for a direct container smoke test and `bin/lab stats` for live resource usage. See [lab documentation](docs/lab.md).
+
 ## Safety and limitations
 
-- Localhost only. Do not expose the demo through a reverse proxy.
+- Localhost only by default. Docker Lab explicitly opts into non-loopback binding inside the container and publishes only localhost ports. Never expose the demo publicly.
 - Demo rooms have no authentication or authorization. No Rails session or signed Turbo stream validation.
 - Bounded message size, subscriptions and broadcast queue; lagging clients are disconnected. Messages can be lost; no delivery or recovery guarantee.
 - The local broadcast queue is shared across rooms for simplicity. It is not the intended production routing architecture.
-- No external publisher, RPC, persistence, TLS, cluster membership or production shutdown/drain.
+- Local unauthenticated HTTP publisher for the lab; no RPC, persistence, TLS, cluster membership or production shutdown/drain.
 - Protocol support is a subset. See [Action Cable protocol](https://docs.anycable.io/misc/action_cable_protocol).
 
 See [architecture](docs/architecture.md) and [roadmap](docs/roadmap.md).

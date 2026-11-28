@@ -1,0 +1,25 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Onecable Lab</title>
+<style>body{font:15px/1.55 system-ui;background:#f5f6f8;color:#182230;margin:0}main{max-width:1050px;margin:auto;padding:32px}h1{letter-spacing:-1px;margin:0}p{color:#526176}section{background:white;border:1px solid #dce2e9;border-radius:12px;padding:20px;margin:16px 0}button,select{font:inherit;padding:9px 14px;border:1px solid #cbd5e1;border-radius:7px;background:white}button{background:#e7f5ee;color:#086448;font-weight:650;cursor:pointer}button:disabled{opacity:.5}table{width:100%;border-collapse:collapse;text-align:left}th,td{padding:12px 8px;border-bottom:1px solid #e2e8f0}pre{white-space:pre-wrap;color:#526176}a{color:#086448}.grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}@media(max-width:650px){.grid{grid-template-columns:1fr}main{padding:16px}}</style>
+<main><h1>Onecable / Lab</h1><p>Compare real engines with the same standalone pub/sub workload. Local development only.</p>
+<div class="grid"><section><strong>Onecable</strong><p>Rust / Tokio / Axum</p><a href="http://localhost:8081/playground">Manual Playground</a></section><section><strong>AnyCable OSS</strong><p>Go / official Docker image</p><a href="https://docs.anycable.io/quickstart">Reference documentation</a></section></div>
+<section><label>Subscribers per room <select id="count"><option>10</option><option>100</option><option>1000</option></select></label> <button id="run">Run all scenarios</button><p>One engine at a time; one additional isolated subscriber. 5 broadcasts, isolation, reconnect. Latency includes HTTP publication and browser delivery through the proxy.</p><table><thead><tr><th>Engine</th><th>Status</th><th>Deliveries</th><th>p50 ms</th><th>p95 ms</th><th>p99 ms</th></tr></thead><tbody id="results"></tbody></table><pre id="log" aria-live="polite"></pre></section>
+<p>These are smoke measurements, not production benchmarks. Use the direct Docker CLI runner and docker stats for resource comparisons.</p></main>
+<script type="module">
+import {run} from "./runner.mjs";
+const button=document.querySelector("#run"), log=document.querySelector("#log"), results=document.querySelector("#results");
+function append(text){log.textContent+=text+"\n";}
+button.onclick=async()=>{
+  button.disabled=true;log.textContent="";results.replaceChildren();
+  const count=Number(document.querySelector("#count").value);
+  try{for(const [name,path] of [["Onecable","onecable"],["AnyCable OSS","anycable"]]){
+    const row=document.createElement("tr");results.append(row);
+    const cells=Array.from({length:6},()=>{const td=document.createElement("td");row.append(td);return td;});
+    cells[0].textContent=name;cells[1].textContent="Running";
+    try{
+      const ws=(location.protocol==="https:"?"wss://":"ws://")+location.host+"/"+path+"/cable";
+      const r=await run({ws,http:location.origin+"/"+path+"/publish"},count,msg=>append(name+": "+msg));
+      [r.status,r.deliveries,r.p50.toFixed(2),r.p95.toFixed(2),r.p99.toFixed(2)].forEach((v,i)=>cells[i+1].textContent=v);
+    }catch(e){cells[1].textContent="Failed";append(name+": "+e.message);}
+  }}finally{button.disabled=false;}
+};
+</script></html>

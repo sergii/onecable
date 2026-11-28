@@ -20,9 +20,7 @@ struct DemoIdentifier {
 pub fn demo_room(identifier: &str) -> Option<String> {
     let parsed: DemoIdentifier = serde_json::from_str(identifier).ok()?;
     if parsed.channel != "DemoChannel"
-        || parsed.room.is_empty()
-        || parsed.room.len() > 128
-        || !parsed.room.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+        || !valid_room(&parsed.room)
     {
         return None;
     }
@@ -85,4 +83,18 @@ mod tests {
             Ok(Command::Message { .. })
         ));
     }
+}
+
+pub fn valid_room(room: &str) -> bool {
+    !room.is_empty() && room.len() <= 128
+        && room.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+}
+
+pub fn pubsub_room(identifier: &str) -> Option<String> {
+    let value: Value = serde_json::from_str(identifier).ok()?;
+    if value.get("channel")?.as_str()? != "$pubsub" {
+        return None;
+    }
+    let room = value.get("stream_name")?.as_str()?;
+    valid_room(room).then(|| room.to_owned())
 }
