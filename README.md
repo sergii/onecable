@@ -34,6 +34,8 @@ To run the tests, use `rustup run stable cargo test --locked` (or `cargo test --
 
 The WebSocket endpoint is ws://127.0.0.1:8080/cable. Clients must negotiate actioncable-v1-json. Set ONECABLE_PORT to override the port.
 
+Open http://localhost:8080/playground (or your configured port) for three independent WebSocket clients, room isolation, manual subscriptions, message delivery and a bounded protocol event log. The counters reflect only the current browser page, not server metrics.
+
 The only supported channel is DemoChannel with a room parameter. For example, from a browser developer console on http://localhost:3000 or http://localhost:8080:
 
 ```javascript

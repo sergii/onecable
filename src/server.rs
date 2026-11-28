@@ -9,7 +9,7 @@ use axum::{
         State,
     },
     http::{header, HeaderMap, StatusCode},
-    response::{IntoResponse, Response},
+    response::{Html, IntoResponse, Response},
     routing::get,
     Router,
 };
@@ -38,16 +38,27 @@ pub fn app() -> Router {
     Router::new()
         .route("/healthz", get(|| async { "ok" }))
         .route("/cable", get(upgrade))
+        .route("/playground", get(|| async { Html(include_str!("../assets/playground.html")) }))
         .with_state(AppState { events })
 }
 
 fn allowed_origin(headers: &HeaderMap) -> bool {
     match headers.get(header::ORIGIN) {
         None => true, // Local command-line clients do not send an Origin.
-        Some(value) => matches!(
-            value.to_str(),
-            Ok("http://localhost:3000" | "http://127.0.0.1:3000" | "http://localhost:8080" | "http://127.0.0.1:8080")
-        ),
+        Some(value) => {
+            let Ok(origin) = value.to_str() else { return false; };
+            if matches!(origin, "http://localhost:3000" | "http://127.0.0.1:3000") {
+                return true;
+            }
+            let Some(host) = headers.get(header::HOST).and_then(|v| v.to_str().ok()) else {
+                return false;
+            };
+            let Ok(authority) = host.parse::<axum::http::uri::Authority>() else {
+                return false;
+            };
+            matches!(authority.host(), "localhost" | "127.0.0.1")
+                && origin == format!("http://{host}")
+        },
     }
 }
 

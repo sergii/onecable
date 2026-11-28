@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Onecable Playground</title>
+<style>
+:root{color-scheme:light dark;--bg:#f5f6f8;--panel:#fff;--ink:#182230;--muted:#64748b;--border:#dce2e9;--accent:#087857;--soft:#e9f6ef;--danger:#b42318}
+@media(prefers-color-scheme:dark){:root{--bg:#11161e;--panel:#1b2330;--ink:#e7edf5;--muted:#a0aec0;--border:#364152;--accent:#63d6aa;--soft:#203c35;--danger:#ff9a90}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 system-ui,sans-serif}main{max-width:1250px;margin:auto;padding:32px 24px}header,.toolbar,.panel-head,.controls{display:flex;align-items:center;gap:10px;flex-wrap:wrap;justify-content:space-between}h1{font-size:30px;letter-spacing:-1px;margin:0}h2{font-size:17px;margin:0}p{margin:4px 0;color:var(--muted)}small,.muted{color:var(--muted)}.label{font-size:12px;font-weight:650;color:var(--muted)}.notice{margin:18px 0;padding:10px 14px;border:1px solid var(--border);border-radius:8px;color:var(--muted)}.stats,.clients{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin:16px 0}.panel,.stat{background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:16px;min-width:0}.stat strong{display:block;font-size:30px;font-variant-numeric:tabular-nums}.status{color:var(--muted);font-size:12px}.status.live{color:var(--accent);font-weight:650}.status.error{color:var(--danger)}button,input{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--border);border-radius:7px;padding:8px 10px}button{cursor:pointer;font-weight:600}button.primary{background:var(--soft);color:var(--accent)}button:disabled{opacity:.45;cursor:not-allowed}input{width:100%;min-width:0}label{display:block;margin:12px 0 5px}.controls{justify-content:flex-start;margin:10px 0}.messages{height:175px;overflow:auto;padding:8px;background:var(--bg);border-radius:8px;overflow-wrap:anywhere}.message{padding:5px 4px;border-bottom:1px solid var(--border)}.send{display:flex;gap:8px;margin-top:10px}.send input{flex:1}.log-wrap{overflow:auto;max-height:350px;margin-top:12px}table{width:100%;border-collapse:collapse;text-align:left}th,td{padding:7px 9px;border-bottom:1px solid var(--border);vertical-align:top}th{position:sticky;top:0;background:var(--panel);color:var(--muted);font-size:12px}td:last-child{overflow-wrap:anywhere;word-break:break-word;max-width:600px}code{font:12px/1.5 ui-monospace,monospace}footer{color:var(--muted);margin:20px 0}@media(max-width:780px){.clients{grid-template-columns:1fr}.stats{gap:6px}.stat{padding:10px}.stat strong{font-size:24px}main{padding:20px 12px}}
+</style>
+</head>
+<body><main>
+<header><div><h1>Onecable <span class="muted">/ Playground</span></h1><p>Action Cable protocol lab · Local transport proof of concept</p></div><code id="endpoint"></code></header>
+<div class="notice">Local demo only. No authentication, persistence, delivery guarantees or Rails RPC. Each panel uses a separate real WebSocket connection.</div>
+<div class="toolbar"><div><button id="connect-all" class="primary">Connect &amp; subscribe all</button> <button id="disconnect-all">Disconnect all</button></div><small>Try A and B in lobby, C in private.</small></div>
+<section class="stats" aria-label="Local browser counters"><div class="stat"><span class="label">Ready connections</span><strong id="connections">0</strong></div><div class="stat"><span class="label">Confirmed subscriptions</span><strong id="subscriptions">0</strong></div><div class="stat"><span class="label">Deliveries received</span><strong id="deliveries">0</strong></div></section>
+<section class="clients" id="clients"></section>
+<section class="panel"><div class="panel-head"><div><h2>Protocol event log</h2><p>Actual sent and received frames · Last 250 events</p></div><div><label style="display:inline;margin:0"><input type="checkbox" id="show-ping" style="width:auto" checked> Show heartbeat</label> <button id="clear">Clear log</button></div></div><div class="log-wrap" id="log-wrap"><table><thead><tr><th>Time</th><th>Client</th><th>Direction</th><th>Frame / event</th></tr></thead><tbody id="log"></tbody></table></div></section>
+<footer>Onecable · Local browser metrics, not server-wide telemetry.</footer>
+</main>
+<template id="client-template"><article class="panel"><div class="panel-head"><h2></h2><span class="status">Disconnected</span></div><div class="controls"><button data-op="connect">Connect</button><button data-op="disconnect">Disconnect</button></div><label class="label">Room <input data-room maxlength="128" pattern="[A-Za-z0-9_-]+" required></label><div class="controls"><button data-op="subscribe" class="primary">Subscribe</button><button data-op="unsubscribe">Unsubscribe</button></div><p class="substate">Not subscribed</p><div class="messages" aria-label="Received messages"></div><form class="send"><input data-message maxlength="2000" aria-label="Message" placeholder="Type a message..." required><button data-op="send">Send</button></form></article></template>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const endpoint = (location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/cable";
+$("endpoint").textContent = endpoint;
+let deliveries = 0;
+const clients = [];
+function log(client, direction, frame) {
+  if (frame && frame.type === "ping" && !$("show-ping").checked) return;
+  const row = document.createElement("tr");
+  for (const value of [new Date().toISOString().slice(11,23), client.name, direction, typeof frame === "string" ? frame : JSON.stringify(frame)]) {
+    const cell = document.createElement("td");
+    const code = document.createElement("code");
+    code.textContent = value;
+    cell.append(code); row.append(cell);
+  }
+  $("log").append(row);
+  while ($("log").children.length > 250) $("log").firstElementChild.remove();
+  $("log-wrap").scrollTop = $("log-wrap").scrollHeight;
+}
+function counters() {
+  $("connections").textContent = clients.filter(c => c.ready).length;
+  $("subscriptions").textContent = clients.filter(c => c.subscribed).length;
+  $("deliveries").textContent = deliveries;
+}
+function render(c) {
+  const open = c.ws && c.ws.readyState === WebSocket.OPEN;
+  const busy = c.ws && c.ws.readyState !== WebSocket.CLOSED;
+  c.status.textContent = c.ready ? "Connected" : c.state;
+  c.status.className = "status" + (c.ready ? " live" : c.state === "Error" ? " error" : "");
+  c.buttons.connect.disabled = !!busy;
+  c.buttons.disconnect.disabled = !busy;
+  c.buttons.subscribe.disabled = !c.ready || !!c.identifier;
+  c.buttons.unsubscribe.disabled = !c.ready || !c.subscribed;
+  c.buttons.send.disabled = !open || !c.subscribed;
+  c.room.disabled = !!c.identifier;
+  c.substate.textContent = c.subscribed ? "Subscribed to " + JSON.parse(c.identifier).room : c.identifier ? "Awaiting confirmation" : "Not subscribed";
+  counters();
+}
+function send(c, frame) {
+  if (!c.ws || c.ws.readyState !== WebSocket.OPEN) return false;
+  try { c.ws.send(JSON.stringify(frame)); log(c, "OUT", frame); return true; }
+  catch (error) { log(c, "LOCAL", error.message); return false; }
+}
+function subscribe(c) {
+  if (!c.ready || c.identifier || !c.room.reportValidity()) return;
+  const identifier = JSON.stringify({channel:"DemoChannel",room:c.room.value});
+  if (send(c,{command:"subscribe",identifier})) { c.identifier=identifier; render(c); }
+}
+function unsubscribe(c) {
+  if (c.subscribed && send(c,{command:"unsubscribe",identifier:c.identifier})) {
+    c.identifier=null; c.subscribed=false; render(c);
+  }
+}
+function connect(c, autoSubscribe=false) {
+  if (c.ws && c.ws.readyState !== WebSocket.CLOSED) {
+    if (autoSubscribe && c.ready) subscribe(c);
+    else if (autoSubscribe) c.autoSubscribe=true;
+    return;
+  }
+  c.state="Connecting"; c.ready=false; c.identifier=null; c.subscribed=false; c.autoSubscribe=autoSubscribe;
+  const ws = new WebSocket(endpoint,"actioncable-v1-json");
+  c.ws=ws; render(c);
+  ws.addEventListener("open",()=>{if(c.ws===ws) log(c,"LOCAL","Socket open: "+ws.protocol);});
+  ws.addEventListener("message",event=>{
+    if(c.ws!==ws)return;
+    let frame;
+    try {frame=JSON.parse(event.data);} catch {log(c,"IN",event.data);return;}
+    log(c,"IN",frame);
+    if(frame.type==="welcome"){c.ready=true;if(c.autoSubscribe){c.autoSubscribe=false;subscribe(c);}}
+    else if(frame.type==="confirm_subscription" && frame.identifier===c.identifier){c.subscribed=true;}
+    else if(frame.type==="reject_subscription" && frame.identifier===c.identifier){c.identifier=null;c.subscribed=false;}
+    else if(frame.type==="disconnect"){ws.close();}
+    else if(Object.prototype.hasOwnProperty.call(frame,"message") && frame.identifier){
+      deliveries++;
+      const item=document.createElement("div");item.className="message";
+      item.textContent=typeof frame.message?.text==="string"?frame.message.text:JSON.stringify(frame.message);
+      c.messages.append(item);
+      while(c.messages.children.length>100)c.messages.firstElementChild.remove();
+      c.messages.scrollTop=c.messages.scrollHeight;
+    }
+    render(c);
+  });
+  ws.addEventListener("error",()=>{if(c.ws!==ws)return;c.state="Error";log(c,"LOCAL","WebSocket error");render(c);});
+  ws.addEventListener("close",event=>{
+    if(c.ws!==ws)return;
+    c.ws=null;c.ready=false;c.identifier=null;c.subscribed=false;c.autoSubscribe=false;c.state="Disconnected";
+    log(c,"LOCAL","Socket closed ("+event.code+")");render(c);
+  });
+}
+function disconnect(c){if(c.ws){c.autoSubscribe=false;c.ws.close();c.ready=false;c.state="Closing";c.subscribed=false;c.identifier=null;render(c);}}
+for(const [name,room] of [["Client A","lobby"],["Client B","lobby"],["Client C","private"]]){
+  const panel=$("client-template").content.firstElementChild.cloneNode(true);
+  const c={name,ws:null,ready:false,subscribed:false,identifier:null,state:"Disconnected",room:panel.querySelector("[data-room]"),status:panel.querySelector(".status"),substate:panel.querySelector(".substate"),messages:panel.querySelector(".messages"),buttons:{}};
+  panel.querySelector("h2").textContent=name;c.room.value=room;
+  for(const b of panel.querySelectorAll("[data-op]"))c.buttons[b.dataset.op]=b;
+  c.buttons.connect.onclick=()=>connect(c);c.buttons.disconnect.onclick=()=>disconnect(c);
+  c.buttons.subscribe.onclick=()=>subscribe(c);c.buttons.unsubscribe.onclick=()=>unsubscribe(c);
+  panel.querySelector("form").onsubmit=event=>{
+    event.preventDefault();
+    const input=panel.querySelector("[data-message]");
+    if(c.subscribed && send(c,{command:"message",identifier:c.identifier,data:JSON.stringify({action:"speak",text:input.value})}))input.value="";
+  };
+  clients.push(c);$("clients").append(panel);render(c);
+}
+$("connect-all").onclick=()=>clients.forEach(c=>connect(c,true));
+$("disconnect-all").onclick=()=>clients.forEach(disconnect);
+$("clear").onclick=()=>$("log").replaceChildren();
+</script>
+</body></html>

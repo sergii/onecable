@@ -92,3 +92,29 @@ async fn rejects_unsupported_protocol_and_foreign_origin() {
     assert!(connect_async(request).await.is_err());
     task.abort();
 }
+
+#[tokio::test]
+async fn accepts_same_origin_on_custom_port() {
+    let (url, task) = start().await;
+    let mut request = url.as_str().into_client_request().unwrap();
+    let origin = url.replace("ws://", "http://").replace("/cable", "");
+    request.headers_mut().insert("Sec-WebSocket-Protocol", "actioncable-v1-json".parse().unwrap());
+    request.headers_mut().insert("Origin", origin.parse().unwrap());
+    let (mut client, _) = connect_async(request).await.unwrap();
+    assert_eq!(receive(&mut client).await, json!({"type":"welcome"}));
+    task.abort();
+}
+
+#[tokio::test]
+async fn serves_playground() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let (url, task) = start().await;
+    let address = url.trim_start_matches("ws://").trim_end_matches("/cable");
+    let mut stream = TcpStream::connect(address).await.unwrap();
+    stream.write_all(format!("GET /playground HTTP/1.1\r\nHost: {address}\r\nConnection: close\r\n\r\n").as_bytes()).await.unwrap();
+    let mut response = String::new();
+    timeout(Duration::from_secs(5), stream.read_to_string(&mut response)).await.unwrap().unwrap();
+    assert!(response.starts_with("HTTP/1.1 200"));
+    assert!(response.contains("Onecable Playground"));
+    task.abort();
+}
