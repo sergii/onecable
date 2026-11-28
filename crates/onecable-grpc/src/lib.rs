@@ -1,4 +1,4 @@
-//! Experimental AnyCable RPC v1 client. Not wired into the server.
+//! Experimental AnyCable RPC v1 client. Used by the isolated authenticated server executable.
 use std::{sync::Arc, time::Duration};
 use onecable::backend::{
     Backend, BackendError, BackendFuture, CommandKind, CommandRequest, CommandResponse,
@@ -30,7 +30,7 @@ impl GrpcBackend {
             return Err(BackendError::InvalidResponse);
         }
         let endpoint = Endpoint::from_shared(uri).map_err(|_| BackendError::InvalidResponse)?
-            .connect_timeout(timeout).timeout(timeout);
+            .connect_timeout(timeout);
         let channel = tokio::time::timeout(timeout, endpoint.connect()).await
             .map_err(|_| BackendError::Timeout)?
             .map_err(|_| BackendError::Unavailable)?;
@@ -75,6 +75,8 @@ fn status(value: i32) -> Result<Status, BackendError> {
 fn rpc_error(error: tonic::Status) -> BackendError {
     match error.code() {
         Code::DeadlineExceeded => BackendError::Timeout,
+        // Tonic may surface its expired gRPC deadline as Cancelled.
+        Code::Cancelled if error.message() == "Timeout expired" => BackendError::Timeout,
         Code::ResourceExhausted => BackendError::Unavailable,
         Code::InvalidArgument | Code::DataLoss => BackendError::InvalidResponse,
         _ => BackendError::Unavailable,

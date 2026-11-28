@@ -48,6 +48,11 @@ impl Publisher {
     }
 }
 
+pub async fn serve(listener: tokio::net::TcpListener, backend: Arc<dyn Backend>, config: AuthConfig) -> std::io::Result<()> {
+    let (router, _publisher) = app(backend, config);
+    axum::serve(listener, router).await
+}
+
 pub fn app(backend: Arc<dyn Backend>, config: AuthConfig) -> (Router, Publisher) {
     let events = Bus::new(RoutingMode::Indexed);
     let publisher = Publisher { events: events.clone() };
