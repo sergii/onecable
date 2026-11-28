@@ -2,13 +2,18 @@ name: Rails 10k benchmark
 
 on:
   workflow_dispatch:
-  push:
-    branches: [feature/protocol-foundation]
+  pull_request:
     paths:
       - '.github/workflows/rails-10k.yml'
+      - 'lab/rails-comparison.py'
+      - 'lab/rails-workload.mjs'
 
 permissions:
   contents: read
+
+concurrency:
+  group: rails-10k-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: false
 
 jobs:
   rails-10k:
