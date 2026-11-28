@@ -78,4 +78,13 @@ The capacity probe uses independently addressed Docker client containers, each w
     python3 lab/capacity.py --count 25000 --per-shard 5000 --rooms 100 --hold 15 --memory 2g
     python3 lab/capacity.py --count 50000 --per-shard 5000 --rooms 100 --hold 15 --memory 2g
 
-The server limit is 2 CPU / 2 GiB, with 262144 file descriptors, identical for both engines. This differs from the historical 512 MiB cap, which remains the ordinary Lab default. The worker limit remains 65536 descriptors. CI runs 25k and 50k independently. The CLI supports a future explicit 100k probe, but that target is not yet scheduled or proven and may require a larger host and memory limit. Host-level resource contention and client failures are not evidence of a server capacity limit. All worker containers are removed after each variant.
+The server limit is 2 CPU / 2 GiB, with 262144 file descriptors, identical for both engines. This differs from the historical 512 MiB cap, which remains the ordinary Lab default. The worker limit remains 65536 descriptors. CI runs 25k and 50k independently. The 100k CI probe uses 20 receiver shards and a 4 GiB server cap. It is not yet validated; host resource limits may still interfere. Host-level resource contention and client failures are not evidence of a server capacity limit. All worker containers are removed after each variant.
+
+## 100k and independent-publisher follow-up
+
+    python3 lab/capacity.py --count 100000 --per-shard 5000 --rooms 100 --hold 15 --memory 4g
+    python3 lab/capacity.py --count 10000 --per-shard 2500 --rooms 100 --hold 6 --memory 512m --rate 600 --duration 10
+
+The latter separates HTTP scheduling from WebSocket receipt callbacks, retaining 64 outstanding HTTP requests and per-receiver receipt checks. The coordinator records accepted publications, skipped offers, HTTP errors, missing accepted deliveries and unserved expected deliveries. Receivers validate exact accepted sequence membership, including partial publication failure. This is still a single-host test, not distributed production benchmarking. It does not measure cross-process latency.
+
+To avoid unnecessary CI duplication, historical heavy suites run on workflow_dispatch or a PR carrying the benchmark-full label. The immediate PR probes are 100k capacity and split throughput. Ordinary unit and integration checks continue to run. See [50k and open-loop evidence](benchmarks/2026-11-28-50k-open-loop.md).

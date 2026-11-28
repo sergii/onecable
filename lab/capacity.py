@@ -30,15 +30,16 @@ def wait_files(control, kind, workers, seconds, samples, pid, cg, phase):
         time.sleep(.5)
     raise RuntimeError(f"Timeout waiting for {kind}: {sum(p.exists() for p in paths)}/{workers}")
 
-def trial(service, count, per_shard, rooms, hold, memory):
+def trial(service, count, per_shard, rooms, hold, memory, rate=0, duration=10):
     workers = count // per_shard
     run_id = "scale-" + uuid.uuid4().hex
     env = dict(os.environ, ONECABLE_READ_BUFFER_BYTES="4096", ONECABLE_ROUTING="indexed",
                ONECABLE_DELIVERY="shared", LAB_SERVER_MEMORY=memory, LAB_SERVER_NOFILE="262144")
     names = []
     samples = []
-    result = {"engine": service, "subscribers": count, "shards": workers,
-              "expected_connections": count + workers, "expected_deliveries": count,
+    rounds = rate * duration if rate else rooms
+    result = {"engine": service, "rate": rate, "rounds": rounds, "subscribers": count, "shards": workers,
+              "expected_connections": count + workers, "expected_deliveries": sum(count // rooms + (seq % rooms < count % rooms) for seq in range(rounds)),
               "server_memory_limit": memory, "status": "failed"}
     with tempfile.TemporaryDirectory(prefix="onecable-shards-") as directory:
         control = pathlib.Path(directory)
@@ -74,17 +75,38 @@ def trial(service, count, per_shard, rooms, hold, memory):
                 time.sleep(.5)
             address = next(iter(info["NetworkSettings"]["Networks"].values()))["IPAddress"]
             port = 8080 if service == "onecable" else 8090
-            for seq in range(rooms):
-                body = json.dumps({"stream": f"{run_id}-{seq}", "data": json.dumps(
-                    {"run": run_id, "seq": seq, "text": "x" * 256})}).encode()
-                req = urllib.request.Request(f"http://{address}:{port}/_broadcast",
-                    data=body, headers={"Content-Type": "application/json"}, method="POST")
-                with urllib.request.urlopen(req, timeout=10) as response:
-                    if not 200 <= response.status < 300:
-                        raise RuntimeError(f"HTTP {response.status}")
-                samples.append(sample(pid, cg, "publish"))
-                time.sleep(.05)
-            put(control / "done.json", {"rounds": rooms})
+            if rate:
+                publisher_name = f"{run_id}-publisher"
+                names.append(publisher_name)
+                compose("run", "-d", "--no-deps", "--name", publisher_name,
+                        "-v", f"{control}:/control", "--entrypoint", "node", "runner",
+                        "capacity-publisher.mjs", f"http://{service}:{port}/_broadcast",
+                        run_id, str(rooms), str(rate), str(rounds), env=env)
+                deadline = time.monotonic() + duration + 30
+                while not (control / "publisher.json").exists():
+                    if time.monotonic() >= deadline:
+                        raise RuntimeError("Publisher result timeout")
+                    samples.append(sample(pid, cg, "publish"))
+                    time.sleep(.25)
+                publication = json.loads((control / "publisher.json").read_text())
+                accepted = publication.pop("accepted")
+                result["publisher"] = publication
+                result["accepted_publications"] = len(accepted)
+                result["accepted_deliveries"] = sum(count // rooms + (seq % rooms < count % rooms) for seq in accepted)
+                put(control / "done.json", {"rounds": rounds, "accepted": accepted})
+            else:
+                result["accepted_deliveries"] = result["expected_deliveries"]
+                for seq in range(rooms):
+                    body = json.dumps({"stream": f"{run_id}-{seq}", "data": json.dumps(
+                        {"run": run_id, "seq": seq, "text": "x" * 256})}).encode()
+                    req = urllib.request.Request(f"http://{address}:{port}/_broadcast",
+                        data=body, headers={"Content-Type": "application/json"}, method="POST")
+                    with urllib.request.urlopen(req, timeout=10) as response:
+                        if not 200 <= response.status < 300:
+                            raise RuntimeError(f"HTTP {response.status}")
+                    samples.append(sample(pid, cg, "publish"))
+                    time.sleep(.05)
+                put(control / "done.json", {"rounds": rooms})
             reports = wait_files(control, "result", workers, 30, samples, pid, cg, "drain")
             result["worker_results"] = reports
             for key in ("received", "missing", "unexpected", "duplicates", "wrongRoom", "disconnected"):
@@ -93,7 +115,8 @@ def trial(service, count, per_shard, rooms, hold, memory):
             state = json.loads(cmd("docker", "inspect", info["Id"]))[0]["State"]
             result["oom_killed"] = state.get("OOMKilled")
             result["server_running"] = state.get("Running")
-            if (result["received"] == count and not any(result[k] for k in
+            result["unserved_expected_deliveries"] = result["expected_deliveries"] - result["received"]
+            if (result["received"] == result["expected_deliveries"] and not any(result.get("publisher", {}).get(k, 0) for k in ("skipped", "httpErrors")) and not any(result[k] for k in
                 ("missing","unexpected","duplicates","wrongRoom","disconnected","drain_timed_out","oom_killed"))
                 and result["server_running"]):
                 result["status"] = "passed"
@@ -121,7 +144,7 @@ def trial(service, count, per_shard, rooms, hold, memory):
             result[f"{phase}_{key}"] = median_metric(samples,phase,key)
         values = [x[key] for x in samples if x[key] is not None]
         result[f"sampled_peak_{key}"] = max(values) if values else None
-    (OUT / f"capacity-{service}-{count}.json").write_text(json.dumps({"result":result,"samples":samples},indent=2))
+    (OUT / f"capacity-{service}-{count}-{rate}.json").write_text(json.dumps({"result":result,"samples":samples},indent=2))
     print("CAPACITY_RESULT "+json.dumps(result),flush=True)
     return result
 
@@ -132,14 +155,20 @@ def main():
     parser.add_argument("--rooms",type=int,default=100)
     parser.add_argument("--hold",type=int,default=15)
     parser.add_argument("--memory",default="2g")
+    parser.add_argument("--rate",type=int,default=0)
+    parser.add_argument("--duration",type=int,default=10)
     args=parser.parse_args()
     if not (1<=args.per_shard<=10000 and args.per_shard<=args.count<=100000 and args.count%args.per_shard==0 and 1<=args.rooms<=args.count and 5<=args.hold<=60):
         parser.error("Invalid capacity configuration")
     if platform.system()!="Linux" or not pathlib.Path("/sys/fs/cgroup/cgroup.controllers").exists():
         raise SystemExit("Linux cgroup v2 required")
+    if not (0 <= args.rate <= 1000 and 1 <= args.duration <= 30 and args.rate * args.duration <= 30000):
+        parser.error("Invalid publication rate or duration")
+    if args.rate and args.rate * args.duration * ((args.count + args.rooms - 1) // args.rooms) > 2000000:
+        parser.error("Receipt budget exceeded")
     OUT.mkdir(exist_ok=True)
-    (OUT/"capacity-environment.json").write_text(json.dumps({"commit":cmd("git","rev-parse","HEAD"),"cpu":cmd("lscpu"),"kernel":platform.release(),"docker":cmd("docker","version")},indent=2))
-    results=[trial(service,args.count,args.per_shard,args.rooms,args.hold,args.memory) for service in ("onecable","anycable")]
+    (OUT/"capacity-environment.json").write_text(json.dumps({"commit":cmd("git","rev-parse","HEAD"),"cpu":cmd("lscpu"),"kernel":platform.release(),"docker":cmd("docker","version"),"host_memory":pathlib.Path("/proc/meminfo").read_text()},indent=2))
+    results=[trial(service,args.count,args.per_shard,args.rooms,args.hold,args.memory,args.rate,args.duration) for service in ("onecable","anycable")]
     if any(r["status"]!="passed" for r in results):
         raise SystemExit(1)
 

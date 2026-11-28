@@ -53,16 +53,20 @@ try{
   if(!sentinel.ready||clients.some(c=>c.closed||c.error))throw new Error("Connection failure before barrier");
   write("ready",{connections:clients.length});
   await waitFor(()=>fs.existsSync("/control/done.json"),240000,"publication barrier");
-  const {rounds}=JSON.parse(fs.readFileSync("/control/done.json","utf8"));
-  const expected=c=>c.assigned<0?0:Math.floor((rounds+rooms-1-c.assigned)/rooms);
+  const {rounds,accepted}=JSON.parse(fs.readFileSync("/control/done.json","utf8"));
+  const acceptedSet=new Set(accepted??Array.from({length:rounds},(_,i)=>i));
+  const expectedByRoom=Array(rooms).fill(0);
+  for(const seq of acceptedSet)expectedByRoom[seq%rooms]++;
+  const expected=c=>c.assigned<0?0:expectedByRoom[c.assigned];
+  const receivedAccepted=c=>{let n=0;for(const seq of c.seen)if(acceptedSet.has(seq))n++;return n;};
   let drainTimedOut=false;
-  try{await waitFor(()=>clients.every(c=>c.seen.size>=expected(c))||clients.some(c=>c.closed||c.error),10000,"delivery drain");}
+  try{await waitFor(()=>clients.every(c=>receivedAccepted(c)>=expected(c))||clients.some(c=>c.closed||c.error),10000,"delivery drain");}
   catch{drainTimedOut=true;}
   await sleep(500);
   let received=0,missing=0,unexpected=0;
   for(const c of clients){
-    for(const seq of c.seen){if(seq<rounds)received++;else unexpected++;}
-    missing+=expected(c)-[...c.seen].filter(seq=>seq<rounds).length;
+    for(const seq of c.seen){if(acceptedSet.has(seq))received++;else unexpected++;}
+    missing+=expected(c)-receivedAccepted(c);
   }
   const result={connections:clients.length,received,missing,unexpected,duplicates:clients.reduce((n,c)=>n+c.duplicates,0),wrongRoom:clients.reduce((n,c)=>n+c.wrong,0),disconnected:clients.filter(c=>c.closed||c.error).length,drainTimedOut};
   write("result",result);
