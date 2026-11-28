@@ -19,6 +19,7 @@ use tokio::sync::broadcast;
 
 use crate::protocol::{self, Command};
 
+pub const DEFAULT_READ_BUFFER_BYTES: usize = 4 * 1024;
 const MAX_SUBSCRIPTIONS: usize = 64;
 const MAX_FRAME_BYTES: usize = 16 * 1024;
 const SEND_TIMEOUT: Duration = Duration::from_secs(5);
@@ -85,10 +86,7 @@ async fn upgrade(
         return StatusCode::BAD_REQUEST.into_response();
     }
 
-    let ws = match state.read_buffer_size {
-        Some(size) => ws.read_buffer_size(size),
-        None => ws,
-    };
+    let ws = ws.read_buffer_size(state.read_buffer_size.unwrap_or(DEFAULT_READ_BUFFER_BYTES));
     ws.protocols([protocol::SUBPROTOCOL])
         .max_message_size(MAX_FRAME_BYTES)
         .max_frame_size(MAX_FRAME_BYTES)

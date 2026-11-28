@@ -24,7 +24,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
             return Err("ONECABLE_READ_BUFFER_BYTES must be 1024..131072".into());
         }
     }
-    tracing::info!(?read_buffer_size, "WebSocket read buffer override");
+    tracing::info!(read_buffer_bytes = read_buffer_size.unwrap_or(onecable::server::DEFAULT_READ_BUFFER_BYTES), "WebSocket read buffer configured");
     axum::serve(listener, onecable::server::app_with_read_buffer(read_buffer_size)).await?;
     Ok(())
 }

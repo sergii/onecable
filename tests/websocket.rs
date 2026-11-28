@@ -118,3 +118,23 @@ async fn serves_playground() {
     assert!(response.contains("Onecable Playground"));
     task.abort();
 }
+
+#[tokio::test]
+async fn accepts_message_larger_than_default_read_buffer() {
+    let (url, task) = start().await;
+    let mut a = connect(&url).await;
+    let mut b = connect(&url).await;
+    let room = r#"{"channel":"DemoChannel","room":"large"}"#;
+    subscribe(&mut a, room).await;
+    subscribe(&mut b, room).await;
+    // The read buffer is not the maximum frame size.
+    for size in [4096, 8192, 15000] {
+        let payload = "x".repeat(size);
+        let data = json!({"action":"speak","text":payload}).to_string();
+        transmit(&mut a, json!({"command":"message","identifier":room,"data":data})).await;
+        let expected = json!({"identifier":room,"message":{"text":payload}});
+        assert_eq!(receive(&mut a).await, expected);
+        assert_eq!(receive(&mut b).await, expected);
+    }
+    task.abort();
+}

@@ -177,7 +177,7 @@ def main():
                 "compose": cmd("docker", "compose", "version")}
     (OUT / "environment.json").write_text(json.dumps(metadata, indent=2))
     print("BENCH_ENV " + json.dumps(metadata), flush=True)
-    variants = [("onecable-default", "onecable", "Onecable", ""),
+    variants = [("onecable-128k", "onecable", "Onecable", "131072"),
                 ("onecable-4k", "onecable", "Onecable", "4096"),
                 ("anycable-oss", "anycable", "AnyCable", "")]
     results = []
