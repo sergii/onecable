@@ -21,6 +21,7 @@ pub enum RoutingMode {
     Indexed,
     IndexedCompact,
     IndexedLazy,
+    IndexedSmallRegistry,
 }
 
 #[derive(Clone)]
@@ -33,6 +34,7 @@ pub(crate) enum Bus {
 pub(crate) struct Index {
     compact: bool,
     lazy: bool,
+    small_registry: bool,
     next_id: AtomicU64,
     rooms: Mutex<HashMap<String, HashMap<u64, Subscriber>>>,
 }
@@ -51,8 +53,86 @@ pub(crate) enum Receiver {
 pub(crate) struct IndexedReceiver {
     index: Arc<Index>,
     id: u64,
-    rooms: HashMap<String, usize>,
+    rooms: RoomCounts,
     queue: Option<(Subscriber, QueueReceiver)>,
+}
+
+// Keep the global room index hashed; only bounded per-connection membership is compact.
+enum RoomCounts {
+    Hashed(HashMap<String, usize>),
+    Small(Vec<(String, usize)>),
+}
+
+impl RoomCounts {
+    fn new(small: bool) -> Self {
+        if small { Self::Small(Vec::new()) } else { Self::Hashed(HashMap::new()) }
+    }
+
+    // True only on the first membership in a room.
+    fn add(&mut self, room: &str) -> bool {
+        match self {
+            Self::Hashed(rooms) => {
+                let count = rooms.entry(room.to_owned()).or_default();
+                *count += 1;
+                *count == 1
+            }
+            Self::Small(rooms) => {
+                if let Some((_, count)) = rooms.iter_mut().find(|(key, _)| key == room) {
+                    *count += 1;
+                    return false;
+                }
+                if rooms.capacity() == 0 { rooms.reserve_exact(1); }
+                rooms.push((room.to_owned(), 1));
+                true
+            }
+        }
+    }
+
+    // True only when the final membership is removed.
+    fn remove(&mut self, room: &str) -> bool {
+        match self {
+            Self::Hashed(rooms) => {
+                if let Some(count) = rooms.get_mut(room) {
+                    *count -= 1;
+                    if *count == 0 { rooms.remove(room); return true; }
+                }
+                false
+            }
+            Self::Small(rooms) => {
+                if let Some(i) = rooms.iter().position(|(key, _)| key == room) {
+                    rooms[i].1 -= 1;
+                    if rooms[i].1 == 0 {
+                        rooms.swap_remove(i);
+                        if rooms.is_empty() { *rooms = Vec::new(); }
+                        return true;
+                    }
+                }
+                false
+            }
+        }
+    }
+
+    fn keys(&self) -> RoomKeys<'_> {
+        match self {
+            Self::Hashed(rooms) => RoomKeys::Hashed(rooms.keys()),
+            Self::Small(rooms) => RoomKeys::Small(rooms.iter()),
+        }
+    }
+}
+
+enum RoomKeys<'a> {
+    Hashed(std::collections::hash_map::Keys<'a, String, usize>),
+    Small(std::slice::Iter<'a, (String, usize)>),
+}
+
+impl<'a> Iterator for RoomKeys<'a> {
+    type Item = &'a str;
+    fn next(&mut self) -> Option<Self::Item> {
+        match self {
+            Self::Hashed(keys) => keys.next().map(String::as_str),
+            Self::Small(rooms) => rooms.next().map(|(room, _)| room.as_str()),
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -111,9 +191,10 @@ impl Bus {
     pub fn new(mode: RoutingMode) -> Self {
         match mode {
             RoutingMode::Global => Self::Global(broadcast::channel(QUEUE_CAPACITY).0),
-            RoutingMode::Indexed | RoutingMode::IndexedCompact | RoutingMode::IndexedLazy => Self::Indexed(Arc::new(Index {
+            RoutingMode::Indexed | RoutingMode::IndexedCompact | RoutingMode::IndexedLazy | RoutingMode::IndexedSmallRegistry => Self::Indexed(Arc::new(Index {
                 compact: matches!(mode, RoutingMode::IndexedCompact),
                 lazy: matches!(mode, RoutingMode::IndexedLazy),
+                small_registry: matches!(mode, RoutingMode::IndexedSmallRegistry),
                 ..Index::default()
             })),
         }
@@ -127,7 +208,7 @@ impl Bus {
                 Receiver::Indexed(IndexedReceiver {
                     index: index.clone(),
                     id: index.next_id.fetch_add(1, Ordering::Relaxed),
-                    rooms: HashMap::new(),
+                    rooms: RoomCounts::new(index.small_registry),
                     queue,
                 })
             }
@@ -177,9 +258,7 @@ impl Receiver {
         if let Self::Indexed(inner) = self {
             let compact = inner.index.compact;
             let (subscriber, _) = inner.queue.get_or_insert_with(|| new_queue(compact));
-            let count = inner.rooms.entry(room.to_owned()).or_default();
-            *count += 1;
-            if *count == 1 {
+            if inner.rooms.add(room) {
                 inner.index.rooms.lock().expect("routing lock poisoned")
                     .entry(room.to_owned()).or_default()
                     .insert(inner.id, subscriber.clone());
@@ -189,12 +268,8 @@ impl Receiver {
 
     pub fn unsubscribe(&mut self, room: &str) {
         if let Self::Indexed(inner) = self {
-            if let Some(count) = inner.rooms.get_mut(room) {
-                *count -= 1;
-                if *count == 0 {
-                    inner.rooms.remove(room);
-                    inner.remove_membership(room);
-                }
+            if inner.rooms.remove(room) {
+                inner.remove_membership(room);
             }
         }
     }
@@ -308,6 +383,30 @@ mod tests {
         assert!(matches!(a.recv().await, Err(ReceiveError::Lagged)));
         drop(a);
         assert_eq!(bus.publish(event("b")), 0);
+    }
+
+    #[tokio::test]
+    async fn small_registry_reference_counts_and_drop_cleanup() {
+        let bus = Bus::new(RoutingMode::IndexedSmallRegistry);
+        let mut a = bus.connect();
+        a.subscribe("a");
+        a.subscribe("a");
+        a.subscribe("b");
+        assert_eq!(bus.publish(event("a")), 1);
+        a.recv().await.unwrap();
+        a.unsubscribe("a");
+        assert_eq!(bus.publish(event("a")), 1);
+        a.recv().await.unwrap();
+        a.unsubscribe("a");
+        assert_eq!(bus.publish(event("a")), 0);
+        a.unsubscribe("a");
+        assert_eq!(bus.publish(event("b")), 1);
+        a.recv().await.unwrap();
+        drop(a);
+        assert_eq!(bus.publish(event("b")), 0);
+        if let Bus::Indexed(index) = bus {
+            assert!(index.rooms.lock().unwrap().is_empty());
+        }
     }
 
     #[tokio::test]

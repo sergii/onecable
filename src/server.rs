@@ -32,6 +32,7 @@ struct AppState {
     write_buffer_size: Option<usize>,
     delivery_mode: DeliveryMode,
     subscription_pool: Option<Arc<Pool>>,
+    small_registry: bool,
 }
 
 pub fn app() -> Router {
@@ -57,12 +58,13 @@ pub fn app_with_buffers(read_buffer_size: Option<usize>, write_buffer_size: Opti
 pub fn app_with_subscription_interning(read_buffer_size: Option<usize>, write_buffer_size: Option<usize>, routing_mode: RoutingMode, delivery_mode: DeliveryMode, intern: bool) -> Router {
     let events = Bus::new(routing_mode);
     let subscription_pool = intern.then(|| Arc::new(Pool::default()));
+    let small_registry = matches!(routing_mode, RoutingMode::IndexedSmallRegistry);
     Router::new()
         .route("/healthz", get(|| async { "ok" }))
         .route("/cable", get(upgrade))
         .route("/_broadcast", post(publish))
         .route("/playground", get(|| async { Html(include_str!("../assets/playground.html")) }))
-        .with_state(AppState { events, read_buffer_size, write_buffer_size, delivery_mode, subscription_pool })
+        .with_state(AppState { events, read_buffer_size, write_buffer_size, delivery_mode, subscription_pool, small_registry })
 }
 
 fn allowed_origin(headers: &HeaderMap) -> bool {
@@ -129,7 +131,11 @@ async fn send_encoded(socket: &mut WebSocket, frame: Utf8Bytes) -> bool {
 
 async fn connection(mut socket: WebSocket, state: AppState) {
     let mut events = state.events.connect();
-    let mut subscriptions = Subscriptions::new(state.subscription_pool.clone());
+    let mut subscriptions = if state.small_registry && state.subscription_pool.is_none() {
+        Subscriptions::compact()
+    } else {
+        Subscriptions::new(state.subscription_pool.clone())
+    };
     if !send(&mut socket, protocol::welcome()).await {
         return;
     }

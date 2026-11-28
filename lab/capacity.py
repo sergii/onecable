@@ -169,7 +169,7 @@ def main():
     parser.add_argument("--rate",type=int,default=0)
     parser.add_argument("--duration",type=int,default=10)
     parser.add_argument("--engine",choices=["onecable","anycable","both"],default="both")
-    parser.add_argument("--routing",choices=["indexed","indexed-compact","indexed-lazy"],default="indexed")
+    parser.add_argument("--routing",choices=["indexed","indexed-compact","indexed-lazy","indexed-small-registry"],default="indexed")
     parser.add_argument("--allocator",choices=["glibc","jemalloc","mimalloc"])
     parser.add_argument("--intern-subscriptions",action="store_true")
     parser.add_argument("--active-per-shard",type=int)

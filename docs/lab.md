@@ -129,3 +129,12 @@ ONECABLE_ROUTING=indexed-lazy is an opt-in experiment. It defers allocating the 
     python3 lab/capacity.py --count 50000 --per-shard 5000 --active-per-shard 1000 --rooms 100 --hold 15 --memory 2g --engine onecable --routing indexed-lazy
 
 The sharded generator now supports an explicit number of subscribed clients per shard. Unsubscribed sockets must receive welcome, remain connected, receive at least one heartbeat, and receive no matching publication frames. Each shard still has one subscribed isolated sentinel. CI compares indexed vs indexed-lazy on 50,010 sockets, 10,000 or 50,000 active room subscriptions, ten sentinels, and one publication per room. All other configuration is held constant. This is a capacity and idle-memory experiment, not a latency or throughput test. Default stays indexed until evidence is reviewed.
+
+## Small connection-local registry
+
+ONECABLE_ROUTING=indexed-small-registry is opt-in. With interning disabled, the connection-local identifier-to-stream map and the router's per-connection room reference counts use small vectors, allocating one entry initially and growing on demand. The global room-to-subscriber index remains hashed. Exact identifiers and reference counts are preserved, including multiple identifiers in one stream, unsubscribe, and disconnect cleanup. Linear lookup is a deliberate trade-off for small subscription sets; at the current 64-subscription cap it may be worse than hashing. This experiment does not eliminate the duplicated stream name across connection and router state, and does not combine compact queues or lazy allocation. If interning is enabled, the identifier map remains interned/hashed and only the room counts use a vector.
+
+    python3 lab/benchmark.py --suite small-registry --counts 10000 --rooms 100 --repeats 3 --hold 10 --rounds 100 --payload-bytes 256 --batch-size 100 --warmup
+    python3 lab/capacity.py --count 50000 --per-shard 5000 --rooms 100 --hold 15 --memory 2g --engine onecable --routing indexed-small-registry
+
+CI compares one subscription per target connection. Unit coverage includes 64 identifiers and reference-count cleanup. High-subscription-count performance and a hybrid representation remain follow-ups. Default unchanged.

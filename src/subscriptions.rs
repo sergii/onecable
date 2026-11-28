@@ -36,6 +36,7 @@ impl Pool {
 
 pub(crate) enum Subscriptions {
     Owned(HashMap<String, String>),
+    Compact(Vec<(String, String)>),
     Interned(InternedSubscriptions),
 }
 
@@ -46,6 +47,7 @@ pub(crate) struct InternedSubscriptions {
 
 pub(crate) enum Iter<'a> {
     Owned(hash_map::Iter<'a, String, String>),
+    Compact(std::slice::Iter<'a, (String, String)>),
     Interned(hash_map::Iter<'a, Arc<str>, Arc<str>>),
 }
 
@@ -55,6 +57,7 @@ impl<'a> Iterator for Iter<'a> {
     fn next(&mut self) -> Option<Self::Item> {
         match self {
             Self::Owned(iter) => iter.next().map(|(id, room)| (id.as_str(), room.as_str())),
+            Self::Compact(iter) => iter.next().map(|(id, room)| (id.as_str(), room.as_str())),
             Self::Interned(iter) => iter.next().map(|(id, room)| (id.as_ref(), room.as_ref())),
         }
     }
@@ -68,9 +71,14 @@ impl Subscriptions {
         }
     }
 
+    pub fn compact() -> Self {
+        Self::Compact(Vec::new())
+    }
+
     pub fn len(&self) -> usize {
         match self {
             Self::Owned(entries) => entries.len(),
+            Self::Compact(entries) => entries.len(),
             Self::Interned(inner) => inner.entries.len(),
         }
     }
@@ -78,6 +86,7 @@ impl Subscriptions {
     pub fn get(&self, id: &str) -> Option<&str> {
         match self {
             Self::Owned(entries) => entries.get(id).map(String::as_str),
+            Self::Compact(entries) => entries.iter().find(|(key, _)| key == id).map(|(_, room)| room.as_str()),
             Self::Interned(inner) => inner.entries.get(id).map(AsRef::as_ref),
         }
     }
@@ -89,6 +98,10 @@ impl Subscriptions {
         }
         match self {
             Self::Owned(entries) => { entries.insert(id, room); }
+            Self::Compact(entries) => {
+                if entries.capacity() == 0 { entries.reserve_exact(1); }
+                entries.push((id, room));
+            }
             Self::Interned(inner) => {
                 let id = inner.pool.acquire(id);
                 let room = inner.pool.acquire(room);
@@ -100,6 +113,12 @@ impl Subscriptions {
     pub fn remove(&mut self, id: &str) {
         match self {
             Self::Owned(entries) => { entries.remove(id); }
+            Self::Compact(entries) => {
+                if let Some(index) = entries.iter().position(|(key, _)| key == id) {
+                    entries.swap_remove(index);
+                    if entries.is_empty() { *entries = Vec::new(); }
+                }
+            }
             Self::Interned(inner) => {
                 if let Some((id, room)) = inner.entries.remove_entry(id) {
                     inner.pool.release(id);
@@ -112,6 +131,7 @@ impl Subscriptions {
     pub fn iter(&self) -> Iter<'_> {
         match self {
             Self::Owned(entries) => Iter::Owned(entries.iter()),
+            Self::Compact(entries) => Iter::Compact(entries.iter()),
             Self::Interned(inner) => Iter::Interned(inner.entries.iter()),
         }
     }
@@ -129,6 +149,29 @@ impl Drop for InternedSubscriptions {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn compact_registry_matches_owned_for_small_and_large_sets() {
+        let mut compact = Subscriptions::compact();
+        let mut owned = Subscriptions::new(None);
+        for n in 0..64 {
+            let id = format!("id-{n}");
+            let room = format!("room-{}", n % 5);
+            compact.insert(id.clone(), room.clone());
+            owned.insert(id.clone(), room);
+            compact.insert(id.clone(), "ignored".into());
+            assert_eq!(compact.get(&id), owned.get(&id));
+        }
+        assert_eq!(compact.len(), 64);
+        for n in (0..64).rev() {
+            let id = format!("id-{n}");
+            assert_eq!(compact.get(&id), owned.get(&id));
+            compact.remove(&id);
+            owned.remove(&id);
+            assert_eq!(compact.len(), owned.len());
+        }
+        assert!(matches!(compact, Subscriptions::Compact(ref entries) if entries.capacity() == 0));
+    }
 
     #[test]
     fn shares_exact_strings_and_reclaims_final_reference() {

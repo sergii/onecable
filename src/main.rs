@@ -36,10 +36,11 @@ async fn main() -> Result<(), Box<dyn Error>> {
     tracing::info!(?write_buffer_size, "WebSocket write buffer override");
     let routing_mode = match std::env::var("ONECABLE_ROUTING").as_deref() {
         Ok("indexed") | Err(std::env::VarError::NotPresent) => onecable::routing::RoutingMode::Indexed,
+        Ok("indexed-small-registry") => onecable::routing::RoutingMode::IndexedSmallRegistry,
         Ok("indexed-lazy") => onecable::routing::RoutingMode::IndexedLazy,
         Ok("indexed-compact") => onecable::routing::RoutingMode::IndexedCompact,
         Ok("global") => onecable::routing::RoutingMode::Global,
-        _ => return Err("ONECABLE_ROUTING must be global, indexed, indexed-compact or indexed-lazy".into()),
+        _ => return Err("ONECABLE_ROUTING must be global, indexed, indexed-compact, indexed-lazy or indexed-small-registry".into()),
     };
     tracing::info!(?routing_mode, "Routing mode configured");
     let delivery_mode = match std::env::var("ONECABLE_DELIVERY").as_deref() {

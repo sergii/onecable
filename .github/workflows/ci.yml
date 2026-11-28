@@ -316,6 +316,7 @@ jobs:
         run: docker compose down
 
   lazy-queue:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.pull_request.labels.*.name, 'benchmark-full')
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -337,6 +338,34 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: linux-lazy-queue
+          path: benchmark-results/
+          if-no-files-found: warn
+      - if: always()
+        run: docker compose down
+
+  small-registry:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare identical release image
+        run: |
+          docker compose build onecable
+          docker compose --profile tools pull runner
+      - name: Compare per-connection registries at 10k
+        run: python3 lab/benchmark.py --suite small-registry --counts 10000 --rooms 100 --repeats 3 --hold 10 --rounds 100 --payload-bytes 256 --batch-size 100 --warmup
+      - name: Compare 50k capacity
+        if: always()
+        run: |
+          failed=0
+          for routing in indexed indexed-small-registry; do
+            python3 lab/capacity.py --count 50000 --per-shard 5000 --rooms 100 --hold 15 --memory 2g --engine onecable --routing "$routing" || failed=1
+          done
+          exit "$failed"
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-small-registry
           path: benchmark-results/
           if-no-files-found: warn
       - if: always()
