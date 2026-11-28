@@ -24,3 +24,11 @@ The first original Rust implementation is a domain contract, not protobuf-genera
 - Test native Rails Action Cable, AnyCable OSS, and Onecable against an authenticated Rails app.
 
 No claims of RPC wire compatibility or production readiness yet.
+
+## RPC adapter bootstrap
+
+The pinned historical MIT-LICENSE has now been retrieved at the same revision as the schema. The exact upstream file and full license are vendored in crates/onecable-grpc/proto/. Published documentation matches its v1 field numbers. The 1.6.22 exact schema path remains unresolved. The experimental crate uses tonic 0.12.3 / prost 0.13.5 and emits protov=v1 metadata. It maps three RPCs, bounds message size and in-flight calls, uses a single multiplexed channel, sets total deadlines including semaphore wait, and performs no application retries. It does not log RPC payloads. No TLS support is configured; use only a trusted isolated test network.
+
+The v1 Disconnect message has no per-subscription state map. The adapter currently refuses to silently discard nonempty per-subscription state. Verify actual Ruby disconnect semantics before enabling this adapter in the socket lifecycle.
+
+CI generates a separate Cargo.lock on the first resolution and runs locked tests, then uploads and prints the lockfile for review. Commit the exact resolved lockfile after CI; the root Cargo.lock and Docker benchmark image are unchanged. Current tests use a generated Rust mock RPC server, not the real Ruby runtime, so this is not a Rails compatibility claim.

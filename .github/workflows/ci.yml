@@ -452,3 +452,33 @@ jobs:
           if-no-files-found: warn
       - if: always()
         run: docker compose down
+
+  grpc-adapter:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install protobuf compiler
+        run: sudo apt-get update && sudo apt-get install -y protobuf-compiler
+      - name: Resolve experimental crate lockfile once
+        run: |
+          if [ ! -f crates/onecable-grpc/Cargo.lock ]; then
+            cargo generate-lockfile --manifest-path crates/onecable-grpc/Cargo.toml
+          fi
+      - name: Test RPC adapter with locked dependencies
+        run: cargo test --locked --manifest-path crates/onecable-grpc/Cargo.toml
+      - name: Record resolved lockfile for review
+        if: always()
+        run: |
+          if [ -f crates/onecable-grpc/Cargo.lock ]; then
+            echo GRPC_LOCKFILE_BEGIN
+            cat crates/onecable-grpc/Cargo.lock
+            echo GRPC_LOCKFILE_END
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: grpc-adapter-lockfile
+          path: crates/onecable-grpc/Cargo.lock
+          if-no-files-found: warn
