@@ -64,7 +64,7 @@ async fn subscribe(client: &mut Client, id: &str) {
 
 #[tokio::test]
 async fn room_fanout_and_unsubscribe() {
-    for mode in [onecable::routing::RoutingMode::Global, onecable::routing::RoutingMode::Indexed, onecable::routing::RoutingMode::IndexedCompact, onecable::routing::RoutingMode::IndexedLazy, onecable::routing::RoutingMode::IndexedSmallRegistry] {
+    for mode in [onecable::routing::RoutingMode::Global, onecable::routing::RoutingMode::Indexed, onecable::routing::RoutingMode::IndexedCompact, onecable::routing::RoutingMode::IndexedLazy, onecable::routing::RoutingMode::IndexedSmallRegistry, onecable::routing::RoutingMode::IndexedLowMemory] {
     let (url, task) = start_with_mode(mode).await;
     let mut a = connect(&url).await;
     let mut b = connect(&url).await;
@@ -163,7 +163,7 @@ async fn accepts_message_larger_than_default_read_buffer() {
 
 #[tokio::test]
 async fn shared_delivery_preserves_distinct_identifiers_and_large_messages() {
-    for mode in [onecable::routing::RoutingMode::Global, onecable::routing::RoutingMode::Indexed, onecable::routing::RoutingMode::IndexedCompact, onecable::routing::RoutingMode::IndexedLazy, onecable::routing::RoutingMode::IndexedSmallRegistry] {
+    for mode in [onecable::routing::RoutingMode::Global, onecable::routing::RoutingMode::Indexed, onecable::routing::RoutingMode::IndexedCompact, onecable::routing::RoutingMode::IndexedLazy, onecable::routing::RoutingMode::IndexedSmallRegistry, onecable::routing::RoutingMode::IndexedLowMemory] {
         let (url, task) = start_with_delivery(mode, onecable::delivery::DeliveryMode::Shared).await;
         let mut a = connect(&url).await;
         let mut b = connect(&url).await;

@@ -373,6 +373,7 @@ jobs:
         run: docker compose down
 
   shared-heartbeat:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.pull_request.labels.*.name, 'benchmark-full')
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -391,6 +392,60 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: linux-shared-heartbeat
+          path: benchmark-results/
+          if-no-files-found: warn
+      - if: always()
+        run: docker compose down
+
+  profiles-10k:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare identical release image
+        run: |
+          docker compose build onecable
+          docker compose --profile tools pull runner
+      - name: Compare dense fan-out profiles
+        run: python3 lab/benchmark.py --suite profiles --counts 10000 --rooms 1 --repeats 3 --hold 10 --rounds 20 --payload-bytes 1024 --batch-size 100 --warmup
+      - name: Compare sparse fan-out profiles
+        if: success() || failure()
+        run: python3 lab/benchmark.py --suite profiles --counts 10000 --rooms 100 --repeats 3 --hold 10 --rounds 100 --payload-bytes 256 --batch-size 100 --warmup
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-profiles-10k
+          path: benchmark-results/
+          if-no-files-found: warn
+      - if: always()
+        run: docker compose down
+
+  profiles-capacity:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        count: [50000, 100000]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare identical release image
+        run: |
+          docker compose build onecable
+          docker compose --profile tools pull runner
+      - name: Standard vs compact vs combined low-memory profile
+        env:
+          COUNT: ${{ matrix.count }}
+        run: |
+          failed=0
+          for routing in indexed indexed-compact indexed-low-memory; do
+            python3 lab/capacity.py --count "$COUNT" --per-shard 5000 --rooms 100 --hold 15 --memory 4g --engine onecable --routing "$routing" || failed=1
+          done
+          exit "$failed"
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-profiles-capacity-${{ matrix.count }}
           path: benchmark-results/
           if-no-files-found: warn
       - if: always()

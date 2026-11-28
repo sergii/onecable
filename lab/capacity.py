@@ -36,7 +36,7 @@ def trial(service, count, per_shard, rooms, hold, memory, rate=0, duration=10, r
     active_count = workers * active_per_shard
     run_id = "scale-" + uuid.uuid4().hex
     env = dict(os.environ, ONECABLE_READ_BUFFER_BYTES="4096", ONECABLE_ROUTING=routing,
-               ONECABLE_DELIVERY="shared", ONECABLE_SHARED_HEARTBEAT="1" if shared_heartbeat else "0", ONECABLE_INTERN_SUBSCRIPTIONS="1" if intern else "0", LAB_SERVER_MEMORY=memory, LAB_SERVER_NOFILE="262144")
+               ONECABLE_DELIVERY="shared", ONECABLE_WRITE_BUFFER_BYTES="", LAB_ALLOCATOR_PRELOAD="", ONECABLE_SHARED_HEARTBEAT="1" if shared_heartbeat else "0", ONECABLE_INTERN_SUBSCRIPTIONS="1" if intern else "0", LAB_SERVER_MEMORY=memory, LAB_SERVER_NOFILE="262144")
     if allocator and service == "onecable":
         from allocator import configure, verify
         configure(env, allocator)
@@ -172,7 +172,7 @@ def main():
     parser.add_argument("--rate",type=int,default=0)
     parser.add_argument("--duration",type=int,default=10)
     parser.add_argument("--engine",choices=["onecable","anycable","both"],default="both")
-    parser.add_argument("--routing",choices=["indexed","indexed-compact","indexed-lazy","indexed-small-registry"],default="indexed")
+    parser.add_argument("--routing",choices=["indexed","indexed-compact","indexed-lazy","indexed-small-registry","indexed-low-memory"],default="indexed")
     parser.add_argument("--allocator",choices=["glibc","jemalloc","mimalloc"])
     parser.add_argument("--intern-subscriptions",action="store_true")
     parser.add_argument("--active-per-shard",type=int)

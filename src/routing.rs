@@ -22,6 +22,7 @@ pub enum RoutingMode {
     IndexedCompact,
     IndexedLazy,
     IndexedSmallRegistry,
+    IndexedLowMemory,
 }
 
 #[derive(Clone)]
@@ -187,14 +188,28 @@ pub(crate) enum ReceiveError {
     Closed,
 }
 
+impl RoutingMode {
+    pub(crate) fn compact_queues(self) -> bool {
+        matches!(self, Self::IndexedCompact | Self::IndexedLowMemory)
+    }
+
+    pub(crate) fn lazy_queues(self) -> bool {
+        matches!(self, Self::IndexedLazy | Self::IndexedLowMemory)
+    }
+
+    pub(crate) fn small_registry(self) -> bool {
+        matches!(self, Self::IndexedSmallRegistry | Self::IndexedLowMemory)
+    }
+}
+
 impl Bus {
     pub fn new(mode: RoutingMode) -> Self {
         match mode {
             RoutingMode::Global => Self::Global(broadcast::channel(QUEUE_CAPACITY).0),
-            RoutingMode::Indexed | RoutingMode::IndexedCompact | RoutingMode::IndexedLazy | RoutingMode::IndexedSmallRegistry => Self::Indexed(Arc::new(Index {
-                compact: matches!(mode, RoutingMode::IndexedCompact),
-                lazy: matches!(mode, RoutingMode::IndexedLazy),
-                small_registry: matches!(mode, RoutingMode::IndexedSmallRegistry),
+            RoutingMode::Indexed | RoutingMode::IndexedCompact | RoutingMode::IndexedLazy | RoutingMode::IndexedSmallRegistry | RoutingMode::IndexedLowMemory => Self::Indexed(Arc::new(Index {
+                compact: mode.compact_queues(),
+                lazy: mode.lazy_queues(),
+                small_registry: mode.small_registry(),
                 ..Index::default()
             })),
         }
@@ -407,6 +422,38 @@ mod tests {
         if let Bus::Indexed(index) = bus {
             assert!(index.rooms.lock().unwrap().is_empty());
         }
+    }
+
+    #[tokio::test]
+    async fn low_memory_combines_lazy_shared_queue_and_small_registry() {
+        let bus = Bus::new(RoutingMode::IndexedLowMemory);
+        let mut a = bus.connect();
+        let mut b = bus.connect();
+        assert!(matches!(&a, Receiver::Indexed(inner) if inner.queue.is_none() && matches!(&inner.rooms, RoomCounts::Small(_))));
+        a.subscribe("a");
+        a.subscribe("a");
+        b.subscribe("a");
+        assert_eq!(bus.publish(event("a")), 2);
+        match (a.recv().await.unwrap(), b.recv().await.unwrap()) {
+            (ReceivedEvent::Shared(a), ReceivedEvent::Shared(b)) => assert!(Arc::ptr_eq(&a, &b)),
+            _ => panic!("expected shared events"),
+        }
+        a.unsubscribe("a");
+        assert_eq!(bus.publish(event("a")), 2);
+        a.recv().await.unwrap();
+        b.recv().await.unwrap();
+        a.unsubscribe("a");
+        assert_eq!(bus.publish(event("a")), 1);
+        b.recv().await.unwrap();
+        a.subscribe("b");
+        for _ in 0..=QUEUE_CAPACITY {
+            bus.publish(event("b"));
+        }
+        assert!(matches!(a.recv().await, Err(ReceiveError::Lagged)));
+        drop(a);
+        drop(b);
+        assert_eq!(bus.publish(event("a")), 0);
+        assert_eq!(bus.publish(event("b")), 0);
     }
 
     #[tokio::test]

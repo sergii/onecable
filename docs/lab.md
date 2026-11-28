@@ -146,3 +146,13 @@ ONECABLE_SHARED_HEARTBEAT=1 is an opt-in experiment. Cache the encoded Action Ca
     python3 lab/capacity.py --count 50000 --per-shard 5000 --rooms 100 --hold 30 --memory 2g --engine onecable --shared-heartbeat
 
 One control and one candidate on the same host, all subscribed, 30-second hold. Report sampled hold CPU cores (aggregate server CPU seconds per wall second), RSS and cgroup memory, heartbeat counts and delivery checks. Heartbeat counts include connection setup and drain; they are not an isolated hold-rate measurement. Unit tests verify exact timestamps across concurrent calls and clock rollback; socket test verifies pings and subsequent subscription. No default change. Repeat to confirm small CPU differences before adoption.
+
+## Combined profile validation
+
+ONECABLE_ROUTING=indexed-low-memory combines compact Arc<Event> queues, lazy first-subscription allocation, and small connection-local registries. All existing individual modes remain available. The default remains indexed. This candidate uses the system allocator, 4 KiB read buffer, shared serialization, default write threshold, no string interning, and individual heartbeat encoding. The individual small-registry performance result is still pending at the time of this initial combined experiment. Shared heartbeat and alternative allocators are deliberately excluded until measured. Standard is also the high-throughput control; a separate throughput profile is not selected without evidence.
+
+    python3 lab/benchmark.py --suite profiles --counts 10000 --rooms 1 --repeats 3 --hold 10 --rounds 20 --payload-bytes 1024 --batch-size 100 --warmup
+    python3 lab/benchmark.py --suite profiles --counts 10000 --rooms 100 --repeats 3 --hold 10 --rounds 100 --payload-bytes 256 --batch-size 100 --warmup
+    python3 lab/capacity.py --count 100000 --per-shard 5000 --rooms 100 --hold 15 --memory 4g --engine onecable --routing indexed-low-memory
+
+Three variants (indexed, indexed-compact, indexed-low-memory) are compared on the same runner within each workload; capacity at 50k and 100k uses a separate runner per connection count, 2 CPU/4 GiB for all variants, one trial per variant. 100k target: held process RSS below 750 MiB, 100,020 live sockets including sentinels, every expected delivery, zero missing/duplicate/wrong-room deliveries or disconnects. RSS target is an evaluation criterion, not an assertion or CI pass gate; correctness failures fail CI. Dense and sparse 10k results must be assessed separately and repeated if needed. Keep per-workload artifacts distinct. No production-equivalence claim and no automatic promotion.

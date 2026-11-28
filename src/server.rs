@@ -65,7 +65,7 @@ pub fn app_with_heartbeat(read_buffer_size: Option<usize>, write_buffer_size: Op
     let events = Bus::new(routing_mode);
     let heartbeat_cache = shared_heartbeat.then(|| Arc::new(Heartbeat::default()));
     let subscription_pool = intern.then(|| Arc::new(Pool::default()));
-    let small_registry = matches!(routing_mode, RoutingMode::IndexedSmallRegistry);
+    let small_registry = routing_mode.small_registry();
     Router::new()
         .route("/healthz", get(|| async { "ok" }))
         .route("/cable", get(upgrade))

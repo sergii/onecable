@@ -86,6 +86,8 @@ def trial(variant, service, engine, count, repeat, buffer_size, hold, routing_mo
     env["ONECABLE_READ_BUFFER_BYTES"] = buffer_size
     env["ONECABLE_ROUTING"] = routing_mode
     env["ONECABLE_DELIVERY"] = delivery_mode
+    env["ONECABLE_SHARED_HEARTBEAT"] = "0"
+    env["LAB_ALLOCATOR_PRELOAD"] = ""
     env["ONECABLE_INTERN_SUBSCRIPTIONS"] = "1" if variant == "onecable-interned-strings" else "0"
     write_buffers = {"onecable-write-default": "", "onecable-write-0": "0", "onecable-write-4k": "4096"}
     env["ONECABLE_WRITE_BUFFER_BYTES"] = write_buffers.get(variant, "")
@@ -195,7 +197,7 @@ def trial(variant, service, engine, count, repeat, buffer_size, hold, routing_mo
     end_cpu = (state["publish_end"] or {}).get("cpu_usec")
     summary["publish_cpu_usec"] = end_cpu - start_cpu if start_cpu is not None and end_cpu is not None else None
     result["summary"] = summary
-    (OUT / f"{variant}-{count}-{repeat}.json").write_text(json.dumps(result, indent=2))
+    (OUT / f"{variant}-{count}-{room_count}-rooms-{repeat}.json").write_text(json.dumps(result, indent=2))
     print("BENCH_RESULT " + json.dumps(summary, separators=(",", ":")), flush=True)
     return summary
 
@@ -204,7 +206,7 @@ def main():
     parser.add_argument("--counts", nargs="+", type=int, default=[10,100,1000])
     parser.add_argument("--repeats", type=int, default=1)
     parser.add_argument("--hold", type=int, default=6)
-    parser.add_argument("--suite", choices=["buffer", "routing", "serialization", "scale", "compact", "allocator", "write-buffer", "interning", "small-registry"], default="buffer")
+    parser.add_argument("--suite", choices=["buffer", "routing", "serialization", "scale", "compact", "allocator", "write-buffer", "interning", "small-registry", "profiles"], default="buffer")
     parser.add_argument("--rooms", type=int, default=1)
     parser.add_argument("--rounds", type=int)
     parser.add_argument("--payload-bytes", type=int, default=0)
@@ -236,6 +238,8 @@ def main():
         variants = [("onecable-individual", "onecable", "Onecable", "4096"),
                     ("onecable-shared", "onecable", "Onecable", "4096"),
                     ("anycable-oss", "anycable", "AnyCable", "")]
+    if args.suite == "profiles":
+        variants = [(name, "onecable", "Onecable", "4096") for name in ("onecable-indexed", "onecable-indexed-compact", "onecable-low-memory")]
     if args.suite == "small-registry":
         variants = [(name, "onecable", "Onecable", "4096") for name in ("onecable-indexed", "onecable-small-registry")]
     if args.suite == "interning":
@@ -264,12 +268,12 @@ def main():
             for variant in variants[repeat % len(variants):] + variants[:repeat % len(variants)]:
                 try:
                     results.append(trial(*variant[:3], count, repeat, variant[3], args.hold,
-                                         "indexed-small-registry" if variant[0] == "onecable-small-registry" else "indexed-compact" if variant[0] == "onecable-indexed-compact" else ("indexed" if variant[0] in ("onecable-indexed", "onecable-candidate") or args.suite in ("serialization","allocator","write-buffer","interning") else "global"), args.rooms,
-                                         "shared" if variant[0] in ("onecable-shared", "onecable-candidate") or args.suite in ("compact","allocator","write-buffer","interning","small-registry") else "individual", options))
+                                         "indexed-low-memory" if variant[0] == "onecable-low-memory" else "indexed-small-registry" if variant[0] == "onecable-small-registry" else "indexed-compact" if variant[0] == "onecable-indexed-compact" else ("indexed" if variant[0] in ("onecable-indexed", "onecable-candidate") or args.suite in ("serialization","allocator","write-buffer","interning") else "global"), args.rooms,
+                                         "shared" if variant[0] in ("onecable-shared", "onecable-candidate") or args.suite in ("compact","allocator","write-buffer","interning","small-registry","profiles") else "individual", options))
                 except Exception as exc:
                     print(f"BENCH_ERROR {variant[0]} {count}: {exc}", flush=True)
                     results.append({"variant":variant[0],"count":count,"repeat":repeat,"error":str(exc)})
-    (OUT / "summary.json").write_text(json.dumps(results, indent=2))
+    (OUT / f"summary-{args.suite}-{args.rooms}-rooms.json").write_text(json.dumps(results, indent=2))
     if any(r.get("exit") != 0 or not r.get("runner") or r.get("oom_killed") or not r.get("server_running") for r in results):
         raise SystemExit(1)
 
