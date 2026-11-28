@@ -71,3 +71,5 @@ Required CI is browser-free. Delete the two Python browser tests and remove brow
 Added a first full-system comparison lab: native Rails/Puma versus AnyCable OSS versus authenticated Onecable, same real channel actions and Redis broadcasts. Single-trial 100/1000 smoke comparison only; metrics and limitations documented in docs/benchmarks/rails-comparison-methodology.md. CI pending.
 
 Run #40 verified all six browser-free CI jobs, including official Rails Action Cable JS in Node 22.16.0 and both frozen broker suites. Comparative lab revision 2 synchronizes CPU measurement boundaries, reports publisher-inclusive totals and rotates engine order for three 1k repeats after 100 smoke. No comparative performance claims until results are available.
+
+First comparative run #41 failed both RPC variants at the connection phase; native-only baseline preserved in methodology. Corrected AnyCable origin hostname and added reduced, identical admission batches, known-good Ruby RPC fixture configuration, and redacted status diagnostics. Awaiting smoke results before ranking engines.

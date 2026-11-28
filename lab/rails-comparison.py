@@ -67,7 +67,9 @@ def trial(engine,count,repeat):
                 p=start(["bash","-c","cd examples/rails-reference && exec bundle exec puma -t 4:4 -b tcp://127.0.0.1:8082 config.ru"],env,log)
                 processes.append(p);ready(8082,p);pids["rails_transport"]=p.pid
             else:
-                p=start(["examples/rails-reference/bin/rpc"],env,log)
+                # Match the verified RPC fixture; the separate publisher uses Redis.
+                rpc_env=dict(env,ANYCABLE_BROADCAST_ADAPTER="http",ANYCABLE_RPC_POOL_SIZE="30",ANYCABLE_RPC_MAX_WAITING_REQUESTS="64",ANYCABLE_LOG_LEVEL="info")
+                p=start(["examples/rails-reference/bin/rpc"],rpc_env,log)
                 processes.append(p);ready(50051,p);pids["rails_rpc"]=p.pid
                 if engine=="onecable":
                     p=start(["crates/onecable-grpc/target/release/onecable-grpc"],env,log)
@@ -76,7 +78,7 @@ def trial(engine,count,repeat):
                     cmd("docker","run","-d","--name","onecable-rails-anycable","--network","host","--cpuset-cpus",affinity,
                         "-e","ANYCABLE_HOST=127.0.0.1","-e","ANYCABLE_PORT=8082","-e","ANYCABLE_RPC_HOST=127.0.0.1:50051",
                         "-e","ANYCABLE_BROADCAST_ADAPTER=redis","-e","ANYCABLE_REDIS_URL=redis://127.0.0.1:6379",
-                        "-e","ANYCABLE_ALLOWED_ORIGINS=http://localhost","anycable/anycable-go:1.6")
+                        "-e","ANYCABLE_ALLOWED_ORIGINS=localhost","anycable/anycable-go:1.6")
                     ready(8082);pids["transport"]=docker_pid("onecable-rails-anycable")
             p=subprocess.Popen(["taskset","-c",client_affinity,"node","lab/rails-workload.mjs","ws://127.0.0.1:8082/cable",str(count),str(args.rounds),str(args.hold),affinity],cwd=ROOT,env=env,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=log,text=True,start_new_session=True)
             processes.append(p);result=None;before=None;after=None

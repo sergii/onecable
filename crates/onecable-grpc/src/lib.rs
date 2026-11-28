@@ -73,6 +73,8 @@ fn status(value: i32) -> Result<Status, BackendError> {
 }
 
 fn rpc_error(error: tonic::Status) -> BackendError {
+    // Log only status codes, never application messages or credentials.
+    eprintln!("RPC transport error: {:?}", error.code());
     match error.code() {
         Code::DeadlineExceeded => BackendError::Timeout,
         // Tonic may surface its expired gRPC deadline as Cancelled.

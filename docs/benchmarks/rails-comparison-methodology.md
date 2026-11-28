@@ -9,3 +9,17 @@ Run via CI rails-comparative-benchmark. Results JSON and logs in benchmark-resul
 ## Measurement revision 2
 
 The Node workload reports the persistent Ruby publisher's actual process ID; /proc sampling now includes it. Server-only totals exclude the publisher, full totals include it. The publish start/end markers use stdin acknowledgements so the runner cannot publish before the initial CPU snapshot, or terminate before the final snapshot. CPU snapshots are sequential, tick-resolution approximations; RSS is not PSS. Initial 100-connection smoke must pass before 1,000-connection repeats; three repeats rotate the order to reduce order bias. Keep results from revision 1 separate. Failed trial log tails are printed to CI for diagnosis. No browser tests.
+
+## Revision 1 smoke evidence and follow-up
+
+Run #41, job 140843210491: native Rails succeeded at 101 and 1001 connections, delivering 2,000 and 20,000 expected broadcasts. Both RPC variants failed during the first connection batch at both sizes; no valid comparative measurements.
+
+| Native only | 101 connections | 1001 connections |
+|---|---:|---:|
+| Server RSS (bytes) | 102567936 | 141692928 |
+| Publisher RSS (KiB) | 69024 | 70232 |
+| Connection/subscription setup (ms) | 332.926 | 1364.968 |
+| Broadcast p99 (ms) | 6.289 | 32.913 |
+| Observed deliveries/s | 17401.046 | 30090.262 |
+
+These are one-shot revision 1 observations, not comparable with later revisions. Artifact 15245830056 contains the raw logs. AnyCable's configured allowed_origins incorrectly included a URL scheme; the documented option expects hostnames (https://docs.anycable.io/anycable-go/configuration). Corrected to localhost. Onecable emitted server_restart during authentication/subscription, but the exact failure is not established. Restore the verified RPC fixture broadcaster setting (HTTP, no channel action publishes in this workload), keep Redis in the separate publisher, set identical Ruby RPC pool/queue settings for both RPC engines, log only transport status codes, and test a single connection before batches of eight in all engines. This is a diagnostic change, not a demonstrated engine fix.

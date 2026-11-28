@@ -6,6 +6,7 @@ import { createInterface } from "node:readline";
 import { setTimeout as sleep } from "node:timers/promises";
 const [url, countArg, roundsArg, holdArg, affinity] = process.argv.slice(2);
 const count = Number(countArg), rounds = Number(roundsArg), hold = Number(holdArg);
+const BATCH = 8;
 const clients = [], sentAt = new Map(), latencies = [], actions = [];
 const run = String(Date.now());
 let publisher, publisherError, ready = false, metrics;
@@ -51,8 +52,8 @@ function connect(i) {
       }
     } catch (e) { console.error(e.message); invalid++; }
   });
-  ws.addEventListener("error",()=>{invalid++;});
-  ws.addEventListener("close",()=>{closed++;});
+  ws.addEventListener("error",event=>{console.error("WebSocket error",event.message??"unknown");invalid++;});
+  ws.addEventListener("close",event=>{if(!c.confirmed)console.error("Socket closed before confirmation",event.code,event.reason);closed++;});
 }
 function perform(c,i) {
   c.actionStart=performance.now();
@@ -86,15 +87,18 @@ try {
   });
   await waitFor(()=>ready,"publisher boot");
   const started=performance.now();
-  for(let i=0;i<=count;i+=32){
-    for(let j=i;j<=count&&j<i+32;j++) connect(j);
+  // Measure an initial single connection before admitting concurrent batches.
+  connect(0);
+  await waitFor(()=>clients[0].confirmed,"single connection preflight");
+  for(let i=1;i<=count;i+=BATCH){
+    for(let j=i;j<=count&&j<i+BATCH;j++) connect(j);
     await waitFor(()=>clients.every(c=>c.confirmed),"connect batch "+i);
   }
   const connectMs=performance.now()-started;
   const actionStart=performance.now();
-  for(let i=0;i<clients.length;i+=32){
-    for(let j=i;j<clients.length&&j<i+32;j++) perform(clients[j],j);
-    await waitFor(()=>clients.slice(0,Math.min(i+32,clients.length)).every(c=>c.acted),"action batch "+i);
+  for(let i=0;i<clients.length;i+=BATCH){
+    for(let j=i;j<clients.length&&j<i+BATCH;j++) perform(clients[j],j);
+    await waitFor(()=>clients.slice(0,Math.min(i+BATCH,clients.length)).every(c=>c.acted),"action batch "+i);
   }
   const actionMs=performance.now()-actionStart;
   await publish(-1);
