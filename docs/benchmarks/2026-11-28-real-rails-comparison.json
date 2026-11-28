@@ -1,0 +1,723 @@
+{
+  "run_id": 46101335687,
+  "job_id": 140844222621,
+  "commit": "37ec655d935077abe08e6fb324afa0e5f11d9436",
+  "rows": [
+    {
+      "count": 100,
+      "connections": 101,
+      "rounds": 20,
+      "deliveries": 2000,
+      "connect_ms": 659.254394,
+      "action_ms": 86.13481499999989,
+      "action_p50_ms": 0.9967110000000048,
+      "action_p99_ms": 8.459847999999965,
+      "publish_ms": 223.12687000000005,
+      "p50_ms": 4.997409999999945,
+      "p95_ms": 8.929219999999987,
+      "p99_ms": 11.492245999999795,
+      "observed_deliveries_per_second": 8963.510311420581,
+      "publisher_rss_kib": 70188,
+      "publisher_cpu_seconds": 0.010500999999999983,
+      "invalid": 0,
+      "duplicates": 0,
+      "closed": 0,
+      "engine": "native",
+      "repeat": 0,
+      "components": {
+        "broker": {
+          "hold_rss_bytes": 9437184,
+          "peak_sampled_rss_bytes": 9437184,
+          "publish_cpu_seconds": 0
+        },
+        "rails_transport": {
+          "hold_rss_bytes": 92688384,
+          "peak_sampled_rss_bytes": 95834112,
+          "publish_cpu_seconds": 0.16999999999999993
+        },
+        "publisher": {
+          "hold_rss_bytes": 71393280,
+          "peak_sampled_rss_bytes": 71655424,
+          "publish_cpu_seconds": 0.010000000000000009
+        }
+      },
+      "total_hold_rss_bytes": 102125568,
+      "total_publish_cpu_seconds": 0.16999999999999993,
+      "full_hold_rss_bytes": 173518848,
+      "full_publish_cpu_seconds": 0.17999999999999994,
+      "server_cores": [
+        0,
+        1
+      ],
+      "client_cores": [
+        2,
+        3
+      ]
+    },
+    {
+      "count": 100,
+      "connections": 101,
+      "rounds": 20,
+      "deliveries": 2000,
+      "connect_ms": 533.690775,
+      "action_ms": 188.42044699999997,
+      "action_p50_ms": 9.157165999999961,
+      "action_p99_ms": 14.506583999999975,
+      "publish_ms": 119.34950300000037,
+      "p50_ms": 2.7323809999998048,
+      "p95_ms": 6.568443000000116,
+      "p99_ms": 8.645411000000422,
+      "observed_deliveries_per_second": 16757.505894264123,
+      "publisher_rss_kib": 81796,
+      "publisher_cpu_seconds": 0.017603999999999953,
+      "invalid": 0,
+      "duplicates": 0,
+      "closed": 0,
+      "engine": "anycable",
+      "repeat": 0,
+      "components": {
+        "broker": {
+          "hold_rss_bytes": 9306112,
+          "peak_sampled_rss_bytes": 9306112,
+          "publish_cpu_seconds": 0
+        },
+        "rails_rpc": {
+          "hold_rss_bytes": 100040704,
+          "peak_sampled_rss_bytes": 100040704,
+          "publish_cpu_seconds": 0
+        },
+        "transport": {
+          "hold_rss_bytes": 34865152,
+          "peak_sampled_rss_bytes": 34996224,
+          "publish_cpu_seconds": 0.03
+        },
+        "publisher": {
+          "hold_rss_bytes": 83230720,
+          "peak_sampled_rss_bytes": 83492864,
+          "publish_cpu_seconds": 0.020000000000000018
+        }
+      },
+      "total_hold_rss_bytes": 144211968,
+      "total_publish_cpu_seconds": 0.03,
+      "full_hold_rss_bytes": 227442688,
+      "full_publish_cpu_seconds": 0.05000000000000002,
+      "server_cores": [
+        0,
+        1
+      ],
+      "client_cores": [
+        2,
+        3
+      ]
+    },
+    {
+      "count": 100,
+      "connections": 101,
+      "rounds": 20,
+      "deliveries": 2000,
+      "connect_ms": 537.6455510000001,
+      "action_ms": 161.82870000000003,
+      "action_p50_ms": 8.798195999999962,
+      "action_p99_ms": 13.215483000000177,
+      "publish_ms": 114.24219499999981,
+      "p50_ms": 2.419167000000016,
+      "p95_ms": 6.418194000000767,
+      "p99_ms": 8.970259000000624,
+      "observed_deliveries_per_second": 17506.666429159588,
+      "publisher_rss_kib": 82124,
+      "publisher_cpu_seconds": 0.016427999999999887,
+      "invalid": 0,
+      "duplicates": 0,
+      "closed": 0,
+      "engine": "onecable",
+      "repeat": 0,
+      "components": {
+        "broker": {
+          "hold_rss_bytes": 9437184,
+          "peak_sampled_rss_bytes": 9437184,
+          "publish_cpu_seconds": 0
+        },
+        "rails_rpc": {
+          "hold_rss_bytes": 100106240,
+          "peak_sampled_rss_bytes": 100106240,
+          "publish_cpu_seconds": 0
+        },
+        "transport": {
+          "hold_rss_bytes": 7733248,
+          "peak_sampled_rss_bytes": 7733248,
+          "publish_cpu_seconds": 0.03
+        },
+        "publisher": {
+          "hold_rss_bytes": 83763200,
+          "peak_sampled_rss_bytes": 84025344,
+          "publish_cpu_seconds": 0.010000000000000009
+        }
+      },
+      "total_hold_rss_bytes": 117276672,
+      "total_publish_cpu_seconds": 0.03,
+      "full_hold_rss_bytes": 201039872,
+      "full_publish_cpu_seconds": 0.04000000000000001,
+      "server_cores": [
+        0,
+        1
+      ],
+      "client_cores": [
+        2,
+        3
+      ]
+    },
+    {
+      "count": 1000,
+      "connections": 1001,
+      "rounds": 20,
+      "deliveries": 20000,
+      "connect_ms": 3271.8927680000006,
+      "action_ms": 707.263715,
+      "action_p50_ms": 0.89156500000081,
+      "action_p99_ms": 8.312238999999863,
+      "publish_ms": 1680.5257770000007,
+      "p50_ms": 43.078067000000374,
+      "p95_ms": 77.61467599999924,
+      "p99_ms": 85.96605499999896,
+      "observed_deliveries_per_second": 11901.037326367645,
+      "publisher_rss_kib": 68844,
+      "publisher_cpu_seconds": 0.013965000000000005,
+      "invalid": 0,
+      "duplicates": 0,
+      "closed": 0,
+      "engine": "native",
+      "repeat": 0,
+      "components": {
+        "broker": {
+          "hold_rss_bytes": 9437184,
+          "peak_sampled_rss_bytes": 9437184,
+          "publish_cpu_seconds": 0.009999999999999995
+        },
+        "rails_transport": {
+          "hold_rss_bytes": 130486272,
+          "peak_sampled_rss_bytes": 143069184,
+          "publish_cpu_seconds": 1.6099999999999994
+        },
+        "publisher": {
+          "hold_rss_bytes": 69951488,
+          "peak_sampled_rss_bytes": 70344704,
+          "publish_cpu_seconds": 0.010000000000000009
+        }
+      },
+      "total_hold_rss_bytes": 139923456,
+      "total_publish_cpu_seconds": 1.6199999999999994,
+      "full_hold_rss_bytes": 209874944,
+      "full_publish_cpu_seconds": 1.6299999999999994,
+      "server_cores": [
+        0,
+        1
+      ],
+      "client_cores": [
+        2,
+        3
+      ]
+    },
+    {
+      "count": 1000,
+      "connections": 1001,
+      "rounds": 20,
+      "deliveries": 20000,
+      "connect_ms": 3542.976423,
+      "action_ms": 1875.321798,
+      "action_p50_ms": 9.373672000000624,
+      "action_p99_ms": 13.834248999999545,
+      "publish_ms": 305.49289900000076,
+      "p50_ms": 7.033682999999655,
+      "p95_ms": 14.444240999999238,
+      "p99_ms": 16.50187299999925,
+      "observed_deliveries_per_second": 65467.9701736699,
+      "publisher_rss_kib": 81760,
+      "publisher_cpu_seconds": 0.018246999999999902,
+      "invalid": 0,
+      "duplicates": 0,
+      "closed": 0,
+      "engine": "anycable",
+      "repeat": 0,
+      "components": {
+        "broker": {
+          "hold_rss_bytes": 9306112,
+          "peak_sampled_rss_bytes": 9306112,
+          "publish_cpu_seconds": 0
+        },
+        "rails_rpc": {
+          "hold_rss_bytes": 101343232,
+          "peak_sampled_rss_bytes": 101343232,
+          "publish_cpu_seconds": 0
+        },
+        "transport": {
+          "hold_rss_bytes": 66453504,
+          "peak_sampled_rss_bytes": 66846720,
+          "publish_cpu_seconds": 0.34999999999999987
+        },
+        "publisher": {
+          "hold_rss_bytes": 83218432,
+          "peak_sampled_rss_bytes": 83480576,
+          "publish_cpu_seconds": 0.019999999999999796
+        }
+      },
+      "total_hold_rss_bytes": 177102848,
+      "total_publish_cpu_seconds": 0.34999999999999987,
+      "full_hold_rss_bytes": 260321280,
+      "full_publish_cpu_seconds": 0.36999999999999966,
+      "server_cores": [
+        0,
+        1
+      ],
+      "client_cores": [
+        2,
+        3
+      ]
+    },
+    {
+      "count": 1000,
+      "connections": 1001,
+      "rounds": 20,
+      "deliveries": 20000,
+      "connect_ms": 3389.2995070000006,
+      "action_ms": 1534.679803,
+      "action_p50_ms": 8.584187999999813,
+      "action_p99_ms": 10.811056000000463,
+      "publish_ms": 301.652779,
+      "p50_ms": 6.758640000000014,
+      "p95_ms": 13.621242999999595,
+      "p99_ms": 15.246398000001136,
+      "observed_deliveries_per_second": 66301.39482321826,
+      "publisher_rss_kib": 82100,
+      "publisher_cpu_seconds": 0.01765900000000009,
+      "invalid": 0,
+      "duplicates": 0,
+      "closed": 0,
+      "engine": "onecable",
+      "repeat": 0,
+      "components": {
+        "broker": {
+          "hold_rss_bytes": 9306112,
+          "peak_sampled_rss_bytes": 9306112,
+          "publish_cpu_seconds": 0
+        },
+        "rails_rpc": {
+          "hold_rss_bytes": 101314560,
+          "peak_sampled_rss_bytes": 101314560,
+          "publish_cpu_seconds": 0
+        },
+        "transport": {
+          "hold_rss_bytes": 20054016,
+          "peak_sampled_rss_bytes": 20054016,
+          "publish_cpu_seconds": 0.33999999999999997
+        },
+        "publisher": {
+          "hold_rss_bytes": 83607552,
+          "peak_sampled_rss_bytes": 83869696,
+          "publish_cpu_seconds": 0.010000000000000009
+        }
+      },
+      "total_hold_rss_bytes": 130674688,
+      "total_publish_cpu_seconds": 0.33999999999999997,
+      "full_hold_rss_bytes": 214282240,
+      "full_publish_cpu_seconds": 0.35,
+      "server_cores": [
+        0,
+        1
+      ],
+      "client_cores": [
+        2,
+        3
+      ]
+    },
+    {
+      "count": 1000,
+      "connections": 1001,
+      "rounds": 20,
+      "deliveries": 20000,
+      "connect_ms": 3543.0926980000004,
+      "action_ms": 1892.7629239999997,
+      "action_p50_ms": 9.316275000000132,
+      "action_p99_ms": 14.099405999999362,
+      "publish_ms": 324.182272,
+      "p50_ms": 7.3986839999997756,
+      "p95_ms": 13.982947999998942,
+      "p99_ms": 15.339351000000534,
+      "observed_deliveries_per_second": 61693.68817305346,
+      "publisher_rss_kib": 81488,
+      "publisher_cpu_seconds": 0.018552000000000124,
+      "invalid": 0,
+      "duplicates": 0,
+      "closed": 0,
+      "engine": "anycable",
+      "repeat": 1,
+      "components": {
+        "broker": {
+          "hold_rss_bytes": 9437184,
+          "peak_sampled_rss_bytes": 9437184,
+          "publish_cpu_seconds": 0
+        },
+        "rails_rpc": {
+          "hold_rss_bytes": 101191680,
+          "peak_sampled_rss_bytes": 101191680,
+          "publish_cpu_seconds": 0
+        },
+        "transport": {
+          "hold_rss_bytes": 62521344,
+          "peak_sampled_rss_bytes": 64487424,
+          "publish_cpu_seconds": 0.34999999999999987
+        },
+        "publisher": {
+          "hold_rss_bytes": 83099648,
+          "peak_sampled_rss_bytes": 83230720,
+          "publish_cpu_seconds": 0.019999999999999796
+        }
+      },
+      "total_hold_rss_bytes": 173150208,
+      "total_publish_cpu_seconds": 0.34999999999999987,
+      "full_hold_rss_bytes": 256249856,
+      "full_publish_cpu_seconds": 0.36999999999999966,
+      "server_cores": [
+        0,
+        1
+      ],
+      "client_cores": [
+        2,
+        3
+      ]
+    },
+    {
+      "count": 1000,
+      "connections": 1001,
+      "rounds": 20,
+      "deliveries": 20000,
+      "connect_ms": 3436.30898,
+      "action_ms": 1491.9363559999993,
+      "action_p50_ms": 8.564350000000559,
+      "action_p99_ms": 11.045924000000014,
+      "publish_ms": 299.1901569999991,
+      "p50_ms": 6.4862300000004325,
+      "p95_ms": 13.57788199999959,
+      "p99_ms": 15.618210999999064,
+      "observed_deliveries_per_second": 66847.11890438315,
+      "publisher_rss_kib": 81732,
+      "publisher_cpu_seconds": 0.013305000000000122,
+      "invalid": 0,
+      "duplicates": 0,
+      "closed": 0,
+      "engine": "onecable",
+      "repeat": 1,
+      "components": {
+        "broker": {
+          "hold_rss_bytes": 9437184,
+          "peak_sampled_rss_bytes": 9437184,
+          "publish_cpu_seconds": 0
+        },
+        "rails_rpc": {
+          "hold_rss_bytes": 101126144,
+          "peak_sampled_rss_bytes": 101126144,
+          "publish_cpu_seconds": 0
+        },
+        "transport": {
+          "hold_rss_bytes": 19922944,
+          "peak_sampled_rss_bytes": 19922944,
+          "publish_cpu_seconds": 0.32999999999999996
+        },
+        "publisher": {
+          "hold_rss_bytes": 83058688,
+          "peak_sampled_rss_bytes": 83320832,
+          "publish_cpu_seconds": 0.010000000000000009
+        }
+      },
+      "total_hold_rss_bytes": 130486272,
+      "total_publish_cpu_seconds": 0.32999999999999996,
+      "full_hold_rss_bytes": 213544960,
+      "full_publish_cpu_seconds": 0.33999999999999997,
+      "server_cores": [
+        0,
+        1
+      ],
+      "client_cores": [
+        2,
+        3
+      ]
+    },
+    {
+      "count": 1000,
+      "connections": 1001,
+      "rounds": 20,
+      "deliveries": 20000,
+      "connect_ms": 3319.7026639999995,
+      "action_ms": 706.2480190000006,
+      "action_p50_ms": 0.9424090000002252,
+      "action_p99_ms": 7.990439000000151,
+      "publish_ms": 1788.910328,
+      "p50_ms": 45.71260900000016,
+      "p95_ms": 82.58986899999945,
+      "p99_ms": 92.4526969999988,
+      "observed_deliveries_per_second": 11179.990235933168,
+      "publisher_rss_kib": 68880,
+      "publisher_cpu_seconds": 0.013268000000000058,
+      "invalid": 0,
+      "duplicates": 0,
+      "closed": 0,
+      "engine": "native",
+      "repeat": 1,
+      "components": {
+        "broker": {
+          "hold_rss_bytes": 9306112,
+          "peak_sampled_rss_bytes": 9306112,
+          "publish_cpu_seconds": 0.01999999999999999
+        },
+        "rails_transport": {
+          "hold_rss_bytes": 130576384,
+          "peak_sampled_rss_bytes": 143683584,
+          "publish_cpu_seconds": 1.71
+        },
+        "publisher": {
+          "hold_rss_bytes": 70082560,
+          "peak_sampled_rss_bytes": 70475776,
+          "publish_cpu_seconds": 0.010000000000000009
+        }
+      },
+      "total_hold_rss_bytes": 139882496,
+      "total_publish_cpu_seconds": 1.73,
+      "full_hold_rss_bytes": 209965056,
+      "full_publish_cpu_seconds": 1.74,
+      "server_cores": [
+        0,
+        1
+      ],
+      "client_cores": [
+        2,
+        3
+      ]
+    },
+    {
+      "count": 1000,
+      "connections": 1001,
+      "rounds": 20,
+      "deliveries": 20000,
+      "connect_ms": 3533.2586300000003,
+      "action_ms": 1660.7627329999996,
+      "action_p50_ms": 8.848697000000357,
+      "action_p99_ms": 11.346389000000272,
+      "publish_ms": 315.5447640000002,
+      "p50_ms": 7.066503999998531,
+      "p95_ms": 14.30087099999946,
+      "p99_ms": 16.061468000001696,
+      "observed_deliveries_per_second": 63382.44928063515,
+      "publisher_rss_kib": 82156,
+      "publisher_cpu_seconds": 0.018866999999999967,
+      "invalid": 0,
+      "duplicates": 0,
+      "closed": 0,
+      "engine": "onecable",
+      "repeat": 2,
+      "components": {
+        "broker": {
+          "hold_rss_bytes": 9306112,
+          "peak_sampled_rss_bytes": 9306112,
+          "publish_cpu_seconds": 0
+        },
+        "rails_rpc": {
+          "hold_rss_bytes": 101359616,
+          "peak_sampled_rss_bytes": 101359616,
+          "publish_cpu_seconds": 0
+        },
+        "transport": {
+          "hold_rss_bytes": 19922944,
+          "peak_sampled_rss_bytes": 19922944,
+          "publish_cpu_seconds": 0.32999999999999996
+        },
+        "publisher": {
+          "hold_rss_bytes": 83849216,
+          "peak_sampled_rss_bytes": 83980288,
+          "publish_cpu_seconds": 0.020000000000000018
+        }
+      },
+      "total_hold_rss_bytes": 130588672,
+      "total_publish_cpu_seconds": 0.32999999999999996,
+      "full_hold_rss_bytes": 214437888,
+      "full_publish_cpu_seconds": 0.35,
+      "server_cores": [
+        0,
+        1
+      ],
+      "client_cores": [
+        2,
+        3
+      ]
+    },
+    {
+      "count": 1000,
+      "connections": 1001,
+      "rounds": 20,
+      "deliveries": 20000,
+      "connect_ms": 3323.5555080000004,
+      "action_ms": 700.2569779999994,
+      "action_p50_ms": 0.9148880000002464,
+      "action_p99_ms": 5.5387510000000475,
+      "publish_ms": 1669.6161360000006,
+      "p50_ms": 43.31779099999949,
+      "p95_ms": 78.0048599999991,
+      "p99_ms": 85.23478700000123,
+      "observed_deliveries_per_second": 11978.801335686176,
+      "publisher_rss_kib": 70184,
+      "publisher_cpu_seconds": 0.012358999999999898,
+      "invalid": 0,
+      "duplicates": 0,
+      "closed": 0,
+      "engine": "native",
+      "repeat": 2,
+      "components": {
+        "broker": {
+          "hold_rss_bytes": 9306112,
+          "peak_sampled_rss_bytes": 9306112,
+          "publish_cpu_seconds": 0.01999999999999999
+        },
+        "rails_transport": {
+          "hold_rss_bytes": 130793472,
+          "peak_sampled_rss_bytes": 142721024,
+          "publish_cpu_seconds": 1.6100000000000003
+        },
+        "publisher": {
+          "hold_rss_bytes": 71405568,
+          "peak_sampled_rss_bytes": 71667712,
+          "publish_cpu_seconds": 0.020000000000000018
+        }
+      },
+      "total_hold_rss_bytes": 140099584,
+      "total_publish_cpu_seconds": 1.6300000000000003,
+      "full_hold_rss_bytes": 211505152,
+      "full_publish_cpu_seconds": 1.6500000000000004,
+      "server_cores": [
+        0,
+        1
+      ],
+      "client_cores": [
+        2,
+        3
+      ]
+    },
+    {
+      "count": 1000,
+      "connections": 1001,
+      "rounds": 20,
+      "deliveries": 20000,
+      "connect_ms": 3541.968482,
+      "action_ms": 1881.2562619999999,
+      "action_p50_ms": 9.347070999999232,
+      "action_p99_ms": 14.704704000000675,
+      "publish_ms": 319.20164400000067,
+      "p50_ms": 7.260156000000279,
+      "p95_ms": 15.520747999999003,
+      "p99_ms": 17.57062500000029,
+      "observed_deliveries_per_second": 62656.318900412545,
+      "publisher_rss_kib": 81496,
+      "publisher_cpu_seconds": 0.018688000000000038,
+      "invalid": 0,
+      "duplicates": 0,
+      "closed": 0,
+      "engine": "anycable",
+      "repeat": 2,
+      "components": {
+        "broker": {
+          "hold_rss_bytes": 9306112,
+          "peak_sampled_rss_bytes": 9306112,
+          "publish_cpu_seconds": 0
+        },
+        "rails_rpc": {
+          "hold_rss_bytes": 101212160,
+          "peak_sampled_rss_bytes": 101212160,
+          "publish_cpu_seconds": 0
+        },
+        "transport": {
+          "hold_rss_bytes": 65798144,
+          "peak_sampled_rss_bytes": 65798144,
+          "publish_cpu_seconds": 0.34999999999999987
+        },
+        "publisher": {
+          "hold_rss_bytes": 82845696,
+          "peak_sampled_rss_bytes": 83238912,
+          "publish_cpu_seconds": 0.020000000000000018
+        }
+      },
+      "total_hold_rss_bytes": 176316416,
+      "total_publish_cpu_seconds": 0.34999999999999987,
+      "full_hold_rss_bytes": 259162112,
+      "full_publish_cpu_seconds": 0.3699999999999999,
+      "server_cores": [
+        0,
+        1
+      ],
+      "client_cores": [
+        2,
+        3
+      ]
+    }
+  ],
+  "medians_1000": {
+    "native": {
+      "connect_ms": 3319.7026639999995,
+      "action_ms": 706.2480190000006,
+      "action_p50_ms": 0.9148880000002464,
+      "action_p99_ms": 7.990439000000151,
+      "publish_ms": 1680.5257770000007,
+      "p50_ms": 43.31779099999949,
+      "p95_ms": 78.0048599999991,
+      "p99_ms": 85.96605499999896,
+      "observed_deliveries_per_second": 11901.037326367645,
+      "total_hold_rss_bytes": 139923456,
+      "full_hold_rss_bytes": 209965056,
+      "total_publish_cpu_seconds": 1.6300000000000003,
+      "full_publish_cpu_seconds": 1.6500000000000004,
+      "components": {
+        "broker": 9306112,
+        "rails_transport": 130576384,
+        "publisher": 70082560
+      }
+    },
+    "anycable": {
+      "connect_ms": 3542.976423,
+      "action_ms": 1881.2562619999999,
+      "action_p50_ms": 9.347070999999232,
+      "action_p99_ms": 14.099405999999362,
+      "publish_ms": 319.20164400000067,
+      "p50_ms": 7.260156000000279,
+      "p95_ms": 14.444240999999238,
+      "p99_ms": 16.50187299999925,
+      "observed_deliveries_per_second": 62656.318900412545,
+      "total_hold_rss_bytes": 176316416,
+      "full_hold_rss_bytes": 259162112,
+      "total_publish_cpu_seconds": 0.34999999999999987,
+      "full_publish_cpu_seconds": 0.36999999999999966,
+      "components": {
+        "broker": 9306112,
+        "rails_rpc": 101212160,
+        "transport": 65798144,
+        "publisher": 83099648
+      }
+    },
+    "onecable": {
+      "connect_ms": 3436.30898,
+      "action_ms": 1534.679803,
+      "action_p50_ms": 8.584187999999813,
+      "action_p99_ms": 11.045924000000014,
+      "publish_ms": 301.652779,
+      "p50_ms": 6.758640000000014,
+      "p95_ms": 13.621242999999595,
+      "p99_ms": 15.618210999999064,
+      "observed_deliveries_per_second": 66301.39482321826,
+      "total_hold_rss_bytes": 130588672,
+      "full_hold_rss_bytes": 214282240,
+      "total_publish_cpu_seconds": 0.32999999999999996,
+      "full_publish_cpu_seconds": 0.35,
+      "components": {
+        "broker": 9306112,
+        "rails_rpc": 101314560,
+        "transport": 19922944,
+        "publisher": 83607552
+      }
+    }
+  }
+}

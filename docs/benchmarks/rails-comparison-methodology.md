@@ -23,3 +23,7 @@ Run #41, job 140843210491: native Rails succeeded at 101 and 1001 connections, d
 | Observed deliveries/s | 17401.046 | 30090.262 |
 
 These are one-shot revision 1 observations, not comparable with later revisions. Artifact 15245830056 contains the raw logs. AnyCable's configured allowed_origins incorrectly included a URL scheme; the documented option expects hostnames (https://docs.anycable.io/anycable-go/configuration). Corrected to localhost. Onecable emitted server_restart during authentication/subscription, but the exact failure is not established. Restore the verified RPC fixture broadcaster setting (HTTP, no channel action publishes in this workload), keep Redis in the separate publisher, set identical Ruby RPC pool/queue settings for both RPC engines, log only transport status codes, and test a single connection before batches of eight in all engines. This is a diagnostic change, not a demonstrated engine fix.
+
+## Verified revision 3
+
+Run #43 passed all 12 trials. See [real Rails comparison report](2026-11-28-real-rails-comparison.md) and raw results. Do not pool with prior revisions.
