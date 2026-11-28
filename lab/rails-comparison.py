@@ -57,11 +57,12 @@ def trial(engine,count,repeat):
             except (OSError,ValueError): pass
             done.wait(.25)
     worker=None
+    log_path=OUT/(name+".log")
     try:
         rm("onecable-rails-broker");rm("onecable-rails-anycable")
         cmd("docker","run","-d","--name","onecable-rails-broker","--network","host","--cpuset-cpus",affinity,"redis:7.4-alpine","redis-server","--bind","127.0.0.1","--save","","--appendonly","no")
         ready(6379);pids["broker"]=docker_pid("onecable-rails-broker")
-        with (OUT/(name+".log")).open("w") as log:
+        with log_path.open("w") as log:
             if engine=="native":
                 p=start(["bash","-c","cd examples/rails-reference && exec bundle exec puma -t 4:4 -b tcp://127.0.0.1:8082 config.ru"],env,log)
                 processes.append(p);ready(8082,p);pids["rails_transport"]=p.pid
@@ -77,16 +78,21 @@ def trial(engine,count,repeat):
                         "-e","ANYCABLE_BROADCAST_ADAPTER=redis","-e","ANYCABLE_REDIS_URL=redis://127.0.0.1:6379",
                         "-e","ANYCABLE_ALLOWED_ORIGINS=http://localhost","anycable/anycable-go:1.6")
                     ready(8082);pids["transport"]=docker_pid("onecable-rails-anycable")
-            worker=threading.Thread(target=sampler,daemon=True);worker.start()
-            p=subprocess.Popen(["taskset","-c",client_affinity,"node","lab/rails-workload.mjs","ws://127.0.0.1:8082/cable",str(count),str(args.rounds),str(args.hold),affinity],cwd=ROOT,env=env,stdout=subprocess.PIPE,stderr=log,text=True,start_new_session=True)
+            p=subprocess.Popen(["taskset","-c",client_affinity,"node","lab/rails-workload.mjs","ws://127.0.0.1:8082/cable",str(count),str(args.rounds),str(args.hold),affinity],cwd=ROOT,env=env,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=log,text=True,start_new_session=True)
             processes.append(p);result=None;before=None;after=None
             for line in p.stdout:
                 print(line.rstrip(),flush=True)
-                if line.startswith("RAILS_BENCH_HOLD_BEGIN"): phase="hold"
+                if line.startswith("RAILS_BENCH_PUBLISHER_PID "):
+                    pids["publisher"]=int(line.split()[1])
+                    snapshot(pids["publisher"])
+                    worker=threading.Thread(target=sampler,daemon=True);worker.start()
+                elif line.startswith("RAILS_BENCH_HOLD_BEGIN"): phase="hold"
                 elif line.startswith("RAILS_BENCH_PUBLISH_BEGIN"):
                     phase="publish";before={k:snapshot(v) for k,v in pids.items()}
+                    p.stdin.write("PUBLISH_BEGIN_ACK\n");p.stdin.flush()
                 elif line.startswith("RAILS_BENCH_PUBLISH_END"):
                     after={k:snapshot(v) for k,v in pids.items()};phase="after"
+                    p.stdin.write("PUBLISH_END_ACK\n");p.stdin.flush()
                 elif line.startswith("RAILS_BENCH_RESULT "): result=json.loads(line.split(" ",1)[1])
             if p.wait()!=0 or result is None or before is None or after is None:
                 raise RuntimeError("workload failed; see "+name+".log")
@@ -95,9 +101,12 @@ def trial(engine,count,repeat):
             component={k:{"hold_rss_bytes":statistics.median([s[k]["rss_bytes"] for s in held]),
                 "peak_sampled_rss_bytes":max(s[k]["rss_bytes"] for _,s in samples),
                 "publish_cpu_seconds":after[k]["cpu_seconds"]-before[k]["cpu_seconds"]} for k in pids}
+            servers={k:v for k,v in component.items() if k!="publisher"}
             result.update(engine=engine,repeat=repeat,components=component,
-                total_hold_rss_bytes=sum(v["hold_rss_bytes"] for v in component.values()),
-                total_publish_cpu_seconds=sum(v["publish_cpu_seconds"] for v in component.values()),
+                total_hold_rss_bytes=sum(v["hold_rss_bytes"] for v in servers.values()),
+                total_publish_cpu_seconds=sum(v["publish_cpu_seconds"] for v in servers.values()),
+                full_hold_rss_bytes=sum(v["hold_rss_bytes"] for v in component.values()),
+                full_publish_cpu_seconds=sum(v["publish_cpu_seconds"] for v in component.values()),
                 server_cores=server_cores,client_cores=client_cores)
             (OUT/(name+".json")).write_text(json.dumps(result,indent=2))
             print("RAILS_COMPARISON_RESULT "+json.dumps(result),flush=True)
@@ -118,4 +127,9 @@ for count in args.counts:
             except Exception as e:
                 print("RAILS_COMPARISON_ERROR "+json.dumps({"engine":engine,"count":count,"error":str(e)}),flush=True)
                 failures.append((engine,count))
+                for suffix in (".log",".docker.log"):
+                    path=OUT/(f"rails-{engine}-{count}-{repeat}"+suffix)
+                    if path.exists():
+                        print("DIAGNOSTIC "+str(path),flush=True)
+                        print("\n".join(path.read_text(errors="replace").splitlines()[-35:]),flush=True)
 if failures: raise SystemExit(1)

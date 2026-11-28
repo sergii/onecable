@@ -10,6 +10,9 @@ const clients = [], sentAt = new Map(), latencies = [], actions = [];
 const run = String(Date.now());
 let publisher, publisherError, ready = false, metrics;
 const acks = new Set();
+const controls = new Set();
+const controlInput = createInterface({input:process.stdin});
+controlInput.on("line", line => controls.add(line));
 let invalid = 0, duplicates = 0, closed = 0;
 async function waitFor(predicate, label, timeout = 60000) {
   const end = performance.now() + timeout;
@@ -72,7 +75,12 @@ try {
   publisher.on("error",error=>{publisherError=error;});
   publisher.on("exit",code=>{publisherError=Error("publisher exited "+code);});
   createInterface({input:publisher.stdout}).on("line",line=>{
-    if(line==="PUBLISH_READY") ready=true;
+    if(line.startsWith("PUBLISH_READY ")) {
+      const pid = Number(line.slice(14));
+      assert.ok(Number.isSafeInteger(pid) && pid > 0);
+      console.log("RAILS_BENCH_PUBLISHER_PID "+pid);
+      ready=true;
+    }
     else if(line.startsWith("PUBLISH_ACK ")) acks.add(Number(line.slice(12)));
     else if(line.startsWith("PUBLISH_METRICS ")) metrics=JSON.parse(line.slice(16));
   });
@@ -94,10 +102,12 @@ try {
   console.log("RAILS_BENCH_HOLD_BEGIN");
   await sleep(hold*1000);
   console.log("RAILS_BENCH_PUBLISH_BEGIN");
+  await waitFor(()=>controls.has("PUBLISH_BEGIN_ACK"),"measurement start barrier");
   const publishStart=performance.now();
   for(let seq=0;seq<rounds;seq++) await publish(seq);
   const publishMs=performance.now()-publishStart;
   console.log("RAILS_BENCH_PUBLISH_END");
+  await waitFor(()=>controls.has("PUBLISH_END_ACK"),"measurement end barrier");
   const publisherAfter=await publisherMetrics();
   assert.equal(latencies.length,count*rounds);
   assert.equal(clients[count].seen.size,0);
@@ -110,6 +120,7 @@ try {
 } catch(error) { console.error(error);process.exitCode=1; }
 finally {
   for(const c of clients)c.ws.close();
+  controlInput.close();
   publisher?.stdin.end();
   await sleep(300);
   publisher?.kill();

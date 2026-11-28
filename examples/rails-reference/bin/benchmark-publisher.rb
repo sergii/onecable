@@ -2,7 +2,7 @@
 require_relative "../config/environment"
 require "json"
 $stdout.sync = true
-puts "PUBLISH_READY"
+puts "PUBLISH_READY #{Process.pid}"
 STDIN.each_line do |line|
   request = JSON.parse(line)
   if request["command"] == "metrics"
