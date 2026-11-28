@@ -35,3 +35,7 @@ The dedicated [Rails 10k workflow](../../.github/workflows/rails-10k.yml) runs t
 ## Verified 10k run
 
 Dedicated workflow #2 (46103442181) passed all nine trials. See [10k real Rails report](2026-11-28-real-rails-10k.md) and raw JSON. 1k and 10k runners are distinct; do not claim controlled scaling across runners.
+
+## 25k capacity milestone
+
+The dedicated [Rails 25k workflow](../../.github/workflows/rails-25k.yml) retains the verified 10k harness unchanged, uses 25,000 Alice subscribers plus one isolated Bob, 20 broadcasts, three rotated trials per engine, same exact image digests, and two server/two client CPUs on the hosted runner when available. Expected measured deliveries: 4,500,000. The Linux runner's ephemeral port range is expanded to 10240-60999 and checked for at least 50,002 nonreserved slots, enough for two cohorts before TIME_WAIT reuse, and a hard descriptor limit of at least 51,024. This reduces but does not eliminate client-side exhaustion: existing sockets, TIME_WAIT and runner resource limits remain possible confounders. No changes to kernel settings on production systems. Actual results pending. 50k/100k should use independent client source addresses/shards and a coordinated publisher instead of assuming a single localhost TCP tuple can accommodate 100k sockets. The previous 10k workflow now runs only on manual dispatch or the rails-benchmark-10k PR label, because PR paths compare against the base branch and would otherwise retrigger on unrelated commits.
