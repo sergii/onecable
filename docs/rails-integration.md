@@ -59,3 +59,5 @@ Run https://github.com/sergii/onecable/actions/runs/46099755801 on commit ae0f9b
 Added an optional local Redis Pub/Sub ingress (AnyCable publication format) and Redis/Valkey integration matrix. The authenticated executable subscribes before serving and exits on stream termination. No recovery or TLS yet. New Redis dependencies require a one-time lockfile update; CI bootstrap is explicitly temporary. Broker and browser tests remain pending.
 
 Added signed Turbo Streams wire conformance on both Redis and Valkey. The real Turbo gem signs and publishes; a custom private channel demonstrates explicit user ownership in addition to signature validation. Browser Turbo DOM rendering remains a follow-up. Broker and browser CI were still queued at this snapshot.
+
+Added a stateless local Rails Orders Dashboard, with real ERB/Turbo source elements, controller broadcasts and Playwright DOM conformance for eight actions. Test matrix is gated on broker and signed-stream tests. No core Rust changes. Browser results and dependency locks remain pending.

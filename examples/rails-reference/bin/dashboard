@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+export RAILS_ENV=test
+: "${REFERENCE_SECRET_KEY_BASE:?Set the shared local fixture secret}"
+export REFERENCE_EVENTS_PATH="${REFERENCE_EVENTS_PATH:-$PWD/tmp/reference-events.jsonl}"
+export ANYCABLE_BROADCAST_ADAPTER=redis
+exec bundle exec puma -b tcp://127.0.0.1:3000 config.ru

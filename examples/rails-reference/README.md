@@ -52,3 +52,9 @@ The reference fixture pins turbo-rails 2.0.16. The broker matrix first runs ordi
     cargo test --locked --manifest-path crates/onecable-grpc/Cargo.toml --test rails_turbo -- --ignored --test-threads=1
 
 The above requires a running fixture RPC server, broker, ONECABLE_RAILS_RPC_URL, ANYCABLE_REDIS_URL and the shared fixture secret. This is WebSocket wire-level conformance, not a browser DOM rendering test. The new gem will be included in the next successful dependency lock update. No production readiness claim.
+
+## Live Turbo dashboard
+
+Local-only Rails UI with real ERB, Puma, turbo_stream_from and the installed Turbo JavaScript module. Start the broker, generate a shared REFERENCE_SECRET_KEY_BASE, and start bin/rpc, the authenticated executable, and bin/dashboard in separate terminals sharing that environment. Set ANYCABLE_REDIS_URL and ONECABLE_REDIS_URL to redis://127.0.0.1:6379; set ONECABLE_ALLOWED_ORIGIN=http://localhost:3000 and ONECABLE_CABLE_URL=http://localhost:8082/cable for the Rust process. Visit http://localhost:3000/fixture-login/alice or /fixture-login/bob. These unauthenticated fixture login routes must never be deployed publicly. The dashboard is a stateless fixture, not an order management product.
+
+The dashboard has buttons for eight real Turbo actions. Each authorized POST uses the current fixture user's private stream, with Rails CSRF protection. The Playwright test opens two Alice tabs and one Bob tab, verifies actual DOM order and content, cross-user isolation, refresh navigation and screenshots. Runs after broker and signed-stream conformance in the Redis/Valkey matrix. New Puma dependency awaits resolution; no claim of working browser UI until CI passes.

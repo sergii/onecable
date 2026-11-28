@@ -607,6 +607,38 @@ jobs:
       - name: Real Turbo signed-stream and broadcast conformance
         if: success()
         run: cargo test --locked --manifest-path crates/onecable-grpc/Cargo.toml --test rails_turbo -- --ignored --test-threads=1
+      - name: Install Chromium for real Turbo DOM tests
+        if: success()
+        run: |
+          python3 -m venv "$RUNNER_TEMP/onecable-browser"
+          "$RUNNER_TEMP/onecable-browser/bin/pip" install playwright==1.51.1
+          "$RUNNER_TEMP/onecable-browser/bin/playwright" install --with-deps chromium
+      - name: Live Rails Turbo dashboard
+        if: success()
+        run: |
+          export ONECABLE_ALLOWED_ORIGIN=http://localhost:3000
+          export ONECABLE_CABLE_URL=http://localhost:8082/cable
+          export ONECABLE_REDIS_URL="$ANYCABLE_REDIS_URL"
+          export REFERENCE_CABLE_URL=ws://localhost:8082/cable
+          cargo build --locked --manifest-path crates/onecable-grpc/Cargo.toml
+          crates/onecable-grpc/target/debug/onecable-grpc > examples/rails-reference/tmp/dashboard-websocket.log 2>&1 &
+          ws_pid=$!
+          examples/rails-reference/bin/dashboard > examples/rails-reference/tmp/dashboard-rails.log 2>&1 &
+          rails_pid=$!
+          trap 'kill "$ws_pid" "$rails_pid" 2>/dev/null || true' EXIT
+          ready=0
+          for attempt in $(seq 1 60); do
+            if curl -fsS http://localhost:8082/healthz >/dev/null && curl -fsS http://localhost:3000/up >/dev/null; then ready=1; break; fi
+            sleep 1
+          done
+          test "$ready" = 1
+          "$RUNNER_TEMP/onecable-browser/bin/python" examples/rails-reference/test/turbo_dashboard.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: turbo-dashboard-${{ strategy.job-index }}
+          path: examples/rails-reference/tmp/
+          if-no-files-found: warn
       - name: Record fixture evidence
         if: always()
         run: |
