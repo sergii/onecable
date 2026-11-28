@@ -25,5 +25,5 @@ def verify(container_id, allocator):
         raise RuntimeError(f"Allocator mapping mismatch: {allocator}: {loaded}")
     binary = cmd("docker", "exec", container_id, "sha256sum", "/usr/local/bin/onecable").split()[0]
     versions = cmd("docker", "exec", container_id, "dpkg-query", "-W",
-                   "libc6", "libjemalloc2", "libmimalloc2")
+                   "libc6", "libjemalloc2", "libmimalloc2.0")
     return {"allocator": allocator, "loaded": loaded, "binary_sha256": binary, "packages": versions}

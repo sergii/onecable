@@ -14,7 +14,7 @@ ENTRYPOINT ["/usr/local/bin/onecable"]
 FROM runtime AS allocator-lab
 USER root
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends libjemalloc2 libmimalloc2 \
+    && apt-get install -y --no-install-recommends libjemalloc2 libmimalloc2.0 \
     && mkdir -p /opt/allocators \
     && ln -s "$(find /usr/lib -name libjemalloc.so.2 -print -quit)" /opt/allocators/libjemalloc.so.2 \
     && ln -s "$(find /usr/lib -name libmimalloc.so.2 -print -quit)" /opt/allocators/libmimalloc.so.2 \

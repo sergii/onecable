@@ -102,3 +102,5 @@ The separate allocator-lab Docker target contains Debian glibc, jemalloc and mim
     LAB_BUILD_TARGET=allocator-lab python3 lab/capacity.py --count 50000 --per-shard 5000 --rooms 100 --hold 15 --memory 2g --engine onecable --routing indexed --allocator jemalloc
 
 All allocator trials use the validated indexed router, shared delivery and 4 KiB read buffer, not experimental compact queues. Three rotated 10k trials and one 50k trial per allocator record hold/peak RSS, cgroup usage, publication latency and CPU where available, and 30 seconds of post-close samples. Post-close retained RSS is not evidence of a leak; allocator caches and OS memory reclamation differ. No new allocator is selected until results are reviewed. Heavy historical jobs, including compact-router, remain available via manual dispatch or benchmark-full label.
+
+The allocator image uses the Debian Bookworm `libjemalloc2` and `libmimalloc2.0` packages. Package names and library SONAMEs are distinct; verify both via dpkg and process maps. Reference: https://packages.debian.org/bookworm/libmimalloc2.0 and https://packages.debian.org/bookworm/amd64/libmimalloc2.0/filelist.
