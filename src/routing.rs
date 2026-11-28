@@ -19,6 +19,7 @@ pub enum RoutingMode {
     Global,
     #[default]
     Indexed,
+    IndexedCompact,
 }
 
 #[derive(Clone)]
@@ -29,13 +30,14 @@ pub(crate) enum Bus {
 
 #[derive(Default)]
 pub(crate) struct Index {
+    compact: bool,
     next_id: AtomicU64,
     rooms: Mutex<HashMap<String, HashMap<u64, Subscriber>>>,
 }
 
 #[derive(Clone)]
 struct Subscriber {
-    sender: mpsc::Sender<Event>,
+    sender: QueueSender,
     lagged: Arc<Notify>,
 }
 
@@ -49,7 +51,53 @@ pub(crate) struct IndexedReceiver {
     id: u64,
     rooms: HashMap<String, usize>,
     subscriber: Subscriber,
-    receiver: mpsc::Receiver<Event>,
+    receiver: QueueReceiver,
+}
+
+#[derive(Clone)]
+enum QueueSender {
+    Owned(mpsc::Sender<Event>),
+    Shared(mpsc::Sender<Arc<Event>>),
+}
+
+enum QueueReceiver {
+    Owned(mpsc::Receiver<Event>),
+    Shared(mpsc::Receiver<Arc<Event>>),
+}
+
+pub(crate) enum ReceivedEvent {
+    Owned(Event),
+    Shared(Arc<Event>),
+}
+
+impl std::ops::Deref for ReceivedEvent {
+    type Target = Event;
+
+    fn deref(&self) -> &Event {
+        match self {
+            Self::Owned(event) => event,
+            Self::Shared(event) => event.as_ref(),
+        }
+    }
+}
+
+impl QueueSender {
+    // A full queue is a slow-consumer signal, not silent message loss.
+    fn is_full(&self, event: &Event, shared: Option<&Arc<Event>>) -> bool {
+        match self {
+            Self::Owned(sender) => matches!(sender.try_send(event.clone()), Err(mpsc::error::TrySendError::Full(_))),
+            Self::Shared(sender) => matches!(sender.try_send(Arc::clone(shared.expect("compact event"))), Err(mpsc::error::TrySendError::Full(_))),
+        }
+    }
+}
+
+impl QueueReceiver {
+    async fn recv(&mut self) -> Option<ReceivedEvent> {
+        match self {
+            Self::Owned(receiver) => receiver.recv().await.map(ReceivedEvent::Owned),
+            Self::Shared(receiver) => receiver.recv().await.map(ReceivedEvent::Shared),
+        }
+    }
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -62,7 +110,10 @@ impl Bus {
     pub fn new(mode: RoutingMode) -> Self {
         match mode {
             RoutingMode::Global => Self::Global(broadcast::channel(QUEUE_CAPACITY).0),
-            RoutingMode::Indexed => Self::Indexed(Arc::new(Index::default())),
+            RoutingMode::Indexed | RoutingMode::IndexedCompact => Self::Indexed(Arc::new(Index {
+                compact: matches!(mode, RoutingMode::IndexedCompact),
+                ..Index::default()
+            })),
         }
     }
 
@@ -70,7 +121,13 @@ impl Bus {
         match self {
             Self::Global(sender) => Receiver::Global(sender.subscribe()),
             Self::Indexed(index) => {
-                let (sender, receiver) = mpsc::channel(QUEUE_CAPACITY);
+                let (sender, receiver) = if index.compact {
+                    let (sender, receiver) = mpsc::channel(QUEUE_CAPACITY);
+                    (QueueSender::Shared(sender), QueueReceiver::Shared(receiver))
+                } else {
+                    let (sender, receiver) = mpsc::channel(QUEUE_CAPACITY);
+                    (QueueSender::Owned(sender), QueueReceiver::Owned(receiver))
+                };
                 Receiver::Indexed(IndexedReceiver {
                     index: index.clone(),
                     id: index.next_id.fetch_add(1, Ordering::Relaxed),
@@ -89,10 +146,18 @@ impl Bus {
             Self::Indexed(index) => {
                 let rooms = index.rooms.lock().expect("routing lock poisoned");
                 let Some(members) = rooms.get(&event.room) else { return 0; };
-                for subscriber in members.values() {
-                    match subscriber.sender.try_send(event.clone()) {
-                        Ok(()) | Err(mpsc::error::TrySendError::Closed(_)) => {}
-                        Err(mpsc::error::TrySendError::Full(_)) => subscriber.lagged.notify_one(),
+                if index.compact {
+                    let shared = Arc::new(event);
+                    for subscriber in members.values() {
+                        if subscriber.sender.is_full(&shared, Some(&shared)) {
+                            subscriber.lagged.notify_one();
+                        }
+                    }
+                } else {
+                    for subscriber in members.values() {
+                        if subscriber.sender.is_full(&event, None) {
+                            subscriber.lagged.notify_one();
+                        }
                     }
                 }
                 members.len()
@@ -126,9 +191,9 @@ impl Receiver {
         }
     }
 
-    pub async fn recv(&mut self) -> Result<Event, ReceiveError> {
+    pub async fn recv(&mut self) -> Result<ReceivedEvent, ReceiveError> {
         match self {
-            Self::Global(receiver) => receiver.recv().await.map_err(|err| match err {
+            Self::Global(receiver) => receiver.recv().await.map(ReceivedEvent::Owned).map_err(|err| match err {
                 broadcast::error::RecvError::Lagged(_) => ReceiveError::Lagged,
                 broadcast::error::RecvError::Closed => ReceiveError::Closed,
             }),
@@ -169,6 +234,39 @@ mod tests {
 
     fn event(room: &str) -> Event {
         Event { room: room.to_owned(), payload: Payload::new(json!({"text":"hello"}), crate::delivery::DeliveryMode::Individual) }
+    }
+
+    #[tokio::test]
+    async fn compact_queues_share_the_same_event_allocation() {
+        let bus = Bus::new(RoutingMode::IndexedCompact);
+        let mut a = bus.connect();
+        let mut b = bus.connect();
+        a.subscribe("a");
+        b.subscribe("a");
+        assert_eq!(bus.publish(event("a")), 2);
+        match (a.recv().await.unwrap(), b.recv().await.unwrap()) {
+            (ReceivedEvent::Shared(a), ReceivedEvent::Shared(b)) => assert!(Arc::ptr_eq(&a, &b)),
+            _ => panic!("expected shared events"),
+        }
+        drop(a);
+        drop(b);
+        assert_eq!(bus.publish(event("a")), 0);
+    }
+
+    #[tokio::test]
+    async fn compact_queue_preserves_order_and_overflow_signal() {
+        let bus = Bus::new(RoutingMode::IndexedCompact);
+        let mut a = bus.connect();
+        a.subscribe("a");
+        a.subscribe("b");
+        bus.publish(event("a"));
+        bus.publish(event("b"));
+        assert_eq!(a.recv().await.unwrap().room, "a");
+        assert_eq!(a.recv().await.unwrap().room, "b");
+        for _ in 0..=QUEUE_CAPACITY {
+            bus.publish(event("a"));
+        }
+        assert!(matches!(a.recv().await, Err(ReceiveError::Lagged)));
     }
 
     #[tokio::test]

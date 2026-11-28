@@ -27,8 +27,9 @@ async fn main() -> Result<(), Box<dyn Error>> {
     tracing::info!(read_buffer_bytes = read_buffer_size.unwrap_or(onecable::server::DEFAULT_READ_BUFFER_BYTES), "WebSocket read buffer configured");
     let routing_mode = match std::env::var("ONECABLE_ROUTING").as_deref() {
         Ok("indexed") | Err(std::env::VarError::NotPresent) => onecable::routing::RoutingMode::Indexed,
+        Ok("indexed-compact") => onecable::routing::RoutingMode::IndexedCompact,
         Ok("global") => onecable::routing::RoutingMode::Global,
-        _ => return Err("ONECABLE_ROUTING must be global or indexed".into()),
+        _ => return Err("ONECABLE_ROUTING must be global, indexed or indexed-compact".into()),
     };
     tracing::info!(?routing_mode, "Routing mode configured");
     let delivery_mode = match std::env::var("ONECABLE_DELIVERY").as_deref() {

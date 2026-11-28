@@ -166,6 +166,7 @@ jobs:
         run: docker compose down
 
   capacity-100k:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.pull_request.labels.*.name, 'benchmark-full')
     runs-on: ubuntu-latest
     timeout-minutes: 35
     steps:
@@ -186,6 +187,7 @@ jobs:
         run: docker compose down
 
   split-throughput:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.pull_request.labels.*.name, 'benchmark-full')
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -200,6 +202,31 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: linux-split-throughput-60k
+          path: benchmark-results/
+          if-no-files-found: warn
+      - if: always()
+        run: docker compose down
+
+  compact-router:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare release images
+        run: |
+          docker compose build onecable
+          docker compose --profile tools pull runner
+      - name: Compare indexed queues at 10k dense fan-out
+        run: python3 lab/benchmark.py --suite compact --counts 10000 --rooms 1 --repeats 3 --hold 10 --rounds 20 --payload-bytes 1024 --batch-size 100 --warmup
+      - name: Compare indexed queues at 50k capacity
+        if: always()
+        run: |
+          python3 lab/capacity.py --count 50000 --per-shard 5000 --rooms 100 --hold 15 --memory 2g --engine onecable --routing indexed
+          python3 lab/capacity.py --count 50000 --per-shard 5000 --rooms 100 --hold 15 --memory 2g --engine onecable --routing indexed-compact
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-compact-router
           path: benchmark-results/
           if-no-files-found: warn
       - if: always()

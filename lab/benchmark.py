@@ -191,7 +191,7 @@ def main():
     parser.add_argument("--counts", nargs="+", type=int, default=[10,100,1000])
     parser.add_argument("--repeats", type=int, default=1)
     parser.add_argument("--hold", type=int, default=6)
-    parser.add_argument("--suite", choices=["buffer", "routing", "serialization", "scale"], default="buffer")
+    parser.add_argument("--suite", choices=["buffer", "routing", "serialization", "scale", "compact"], default="buffer")
     parser.add_argument("--rooms", type=int, default=1)
     parser.add_argument("--rounds", type=int)
     parser.add_argument("--payload-bytes", type=int, default=0)
@@ -223,6 +223,9 @@ def main():
         variants = [("onecable-individual", "onecable", "Onecable", "4096"),
                     ("onecable-shared", "onecable", "Onecable", "4096"),
                     ("anycable-oss", "anycable", "AnyCable", "")]
+    if args.suite == "compact":
+        variants = [("onecable-indexed", "onecable", "Onecable", "4096"),
+                    ("onecable-indexed-compact", "onecable", "Onecable", "4096")]
     if args.suite == "scale":
         variants = [("onecable-baseline", "onecable", "Onecable", "4096"),
                     ("onecable-candidate", "onecable", "Onecable", "4096"),
@@ -237,11 +240,11 @@ def main():
     results = []
     for count in args.counts:
         for repeat in range(1, args.repeats + 1):
-            for variant in variants[repeat % 3:] + variants[:repeat % 3]:
+            for variant in variants[repeat % len(variants):] + variants[:repeat % len(variants)]:
                 try:
                     results.append(trial(*variant[:3], count, repeat, variant[3], args.hold,
-                                         "indexed" if variant[0] in ("onecable-indexed", "onecable-candidate") or args.suite == "serialization" else "global", args.rooms,
-                                         "shared" if variant[0] in ("onecable-shared", "onecable-candidate") else "individual", options))
+                                         "indexed-compact" if variant[0] == "onecable-indexed-compact" else ("indexed" if variant[0] in ("onecable-indexed", "onecable-candidate") or args.suite == "serialization" else "global"), args.rooms,
+                                         "shared" if variant[0] in ("onecable-shared", "onecable-candidate") or args.suite == "compact" else "individual", options))
                 except Exception as exc:
                     print(f"BENCH_ERROR {variant[0]} {count}: {exc}", flush=True)
                     results.append({"variant":variant[0],"count":count,"repeat":repeat,"error":str(exc)})
