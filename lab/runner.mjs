@@ -1,3 +1,4 @@
+import {offerAtRate} from "./open-loop.mjs";
 // Shared by the browser and Node CLI. One workload for both engines.
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const deadline = 10000;
@@ -48,10 +49,16 @@ export async function run({ws,http},count=10,report=()=>{},holdSeconds=0,roomCou
   const payloadBytes=options.payloadBytes??0;
   const batchSize=options.batchSize??25;
   const intervalMs=options.intervalMs??0;
+  const openLoopRate=options.openLoopRate??0;
+  const maxInflight=options.maxInflight??64;
+  assert(Number.isInteger(openLoopRate)&&openLoopRate>=0&&openLoopRate<=1000,"Open-loop rate must be 0..1000");
+  assert(Number.isInteger(maxInflight)&&maxInflight>=1&&maxInflight<=256,"Max inflight must be 1..256");
+  assert(!openLoopRate||!intervalMs,"Choose open-loop rate or sequential interval");
   assert(Number.isInteger(intervalMs)&&intervalMs>=0&&intervalMs<=10000,"Publication interval must be 0..10000 ms");
   assert(Number.isInteger(batchSize)&&batchSize>=1&&batchSize<=250,"Batch size must be 1..250");
-  assert(Number.isInteger(rounds)&&rounds>=1&&rounds<=1000,"Rounds must be 1..1000");
+  assert(Number.isInteger(rounds)&&rounds>=1&&rounds<=(openLoopRate?10000:1000),"Too many publication rounds");
   assert(Number.isInteger(payloadBytes)&&payloadBytes>=0&&payloadBytes<=12000,"Payload bytes must be 0..12000");
+  assert(!openLoopRate||rounds*Math.ceil(count/roomCount)<=2000000,"Open-loop receipt budget exceeded");
   const text=payloadBytes?"x".repeat(payloadBytes):"Onecable Lab";
   const suffix=Date.now().toString(36)+Math.random().toString(36).slice(2);
   const room="lab-"+suffix, other=room+"-isolated", clients=[];
@@ -93,6 +100,43 @@ export async function run({ws,http},count=10,report=()=>{},holdSeconds=0,roomCou
     }
     report("BENCH_PUBLISH_START");
     const publishStart=performance.now();
+    if(openLoopRate){
+      const offered=await offerAtRate({rounds,rate:openLoopRate,maxInflight,send:seq=>publish(http,rooms[seq%roomCount],suffix+"-"+seq,text)});
+      const expectedDeliveries=Array.from({length:rounds},(_,i)=>groups[i%roomCount].length).reduce((a,b)=>a+b,0);
+      const acceptedDeliveries=offered.offers.reduce((n,o,i)=>n+(o.accepted?groups[i%roomCount].length:0),0);
+      const drainStart=performance.now();
+      let drainTimedOut=false;
+      try{
+        await waitFor(()=>targets.reduce((n,c)=>n+c.received.size,0)>=acceptedDeliveries||clients.some(c=>c.closed||c.error),"open-loop drain",10000);
+      }catch{drainTimedOut=true;}
+      await sleep(250);
+      const drainMs=performance.now()-drainStart;
+      const publishMs=performance.now()-publishStart;
+      report("BENCH_PUBLISH_END");
+      let wrongRoom=isolated.received.size, unexpected=0, acceptedReceived=0;
+      const actualSamples=[], scheduledSamples=[];
+      targets.forEach((c,i)=>{
+        for(const [token,receivedAt] of c.received){
+          const seq=Number(token.slice(suffix.length+1));
+          if(!token.startsWith(suffix+"-")||!Number.isInteger(seq)||seq<0||seq>=rounds){unexpected++;continue;}
+          if(seq%roomCount!==i%roomCount){wrongRoom++;continue;}
+          const offer=offered.offers[seq];
+          if(!offer.accepted){unexpected++;continue;}
+          acceptedReceived++;
+          actualSamples.push(receivedAt-offer.offered);
+          scheduledSamples.push(receivedAt-offer.scheduled);
+        }
+      });
+      const duplicateDeliveries=clients.reduce((n,c)=>n+c.duplicates,0);
+      const disconnected=clients.filter(c=>c.closed||c.error).length;
+      const acceptedPublications=offered.offers.filter(o=>o.accepted).length;
+      const missingDeliveries=Math.max(0,acceptedDeliveries-acceptedReceived);
+      const unservedExpectedDeliveries=expectedDeliveries-acceptedReceived;
+      const schedulingLags=offered.offers.filter(o=>o.offered!==null).map(o=>o.offered-o.scheduled).sort((a,b)=>a-b);
+      actualSamples.sort((a,b)=>a-b);scheduledSamples.sort((a,b)=>a-b);
+      const passed=!offered.skipped&&!offered.httpErrors&&!drainTimedOut&&!missingDeliveries&&!wrongRoom&&!unexpected&&!duplicateDeliveries&&!disconnected&&acceptedReceived===expectedDeliveries;
+      return {status:passed?"passed":"failed",mode:"open-loop",connections:count+1,rooms:roomCount,rounds,rate:openLoopRate,maxInflight,peakInflight:offered.peakInflight,payloadBytes:text.length,connectMs,publishMs,offerMs:offered.offerMs,drainMs,drainTimedOut,offeredPublications:rounds,acceptedPublications,skippedPublications:offered.skipped,schedulerLate:offered.offers.filter(o=>o.reason==="scheduler_late").length,inflightLimited:offered.offers.filter(o=>o.reason==="inflight_limit").length,httpErrors:offered.httpErrors,expectedDeliveries,acceptedDeliveries,deliveries:acceptedReceived,missingDeliveries,unservedExpectedDeliveries,wrongRoom,unexpected,duplicateDeliveries,disconnected,observedDeliveriesPerSecond:acceptedReceived/(publishMs/1000),p50:quantile(actualSamples,.5),p95:quantile(actualSamples,.95),p99:quantile(actualSamples,.99),scheduledP50:quantile(scheduledSamples,.5),scheduledP95:quantile(scheduledSamples,.95),scheduledP99:quantile(scheduledSamples,.99),schedulerLagP99:quantile(schedulingLags,.99)};
+    }
     for(let round=0;round<rounds;round++){
       // Sequential paced publication, not an open-loop saturation test.
       const delay=publishStart+round*intervalMs-performance.now();

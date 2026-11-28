@@ -62,3 +62,11 @@ The next CI scale job runs 20 sequential publications with 1 KiB text to all 10,
     python3 lab/benchmark.py --suite scale --counts 10000 --rooms 100 --repeats 1 --hold 10 --rounds 300 --payload-bytes 256 --batch-size 100 --interval-ms 500 --warmup
 
 Raw RSS and cgroup samples include the publication period. The load generator retains receipt records for validation; this is a possible client-side memory limitation. Server CPU during publication is sampled from runner markers. Future work: fixed-rate open-loop load generator, backlog/loss accounting, multi-hour churn, separate load-generator host, and repeat trials.
+
+## Fixed-rate open-loop load probes
+
+The open-loop runner schedules offers independently of prior HTTP acknowledgements or WebSocket receipts. At 10,000 subscribers in 100 rooms, the 100 / 300 / 600 publication-per-second probes offer 10,000 / 30,000 / 60,000 recipient deliveries per second for approximately ten seconds. All variants share the same request schedule; HTTP requests in flight are bounded (64 by default). Scheduler-late offers and in-flight-limit skips are counted, never silently converted into successes. A bounded drain follows the offer window.
+
+    python3 lab/benchmark.py --suite scale --counts 10000 --rooms 100 --repeats 1 --hold 6 --rounds 3000 --open-loop-rate 300 --payload-bytes 256 --batch-size 100 --warmup
+
+Output distinguishes offered/accepted publications, HTTP errors, skipped offers, expected/received/missing deliveries, wrong-room and duplicate deliveries, disconnects, actual-offer latency and scheduled-offer latency (including scheduler lag for issued requests). Failed load levels preserve JSON results and fail the CI job. Open-loop mode does not run the post-test reconnect/private-delivery scenarios; those remain in the sequential suites. A failed level can reflect a load-generator bottleneck rather than server saturation. A ten-second trial is a rate probe, not proof of long-duration sustainable capacity. Rate matrix jobs use different runners, so compare engines within a rate, not across hosts without repetition.

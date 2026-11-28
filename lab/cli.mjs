@@ -12,7 +12,7 @@ if(selected && !Object.hasOwn(engines,selected)) throw new Error('Unknown engine
 let failed=false;
 for(const [name,config] of Object.entries(engines)){
   if(selected && selected!==name) continue;
-  try{console.log(JSON.stringify({engine:name,...await run(config,count,msg=>console.error(name+": "+msg),holdSeconds,roomCount,options)}));}
+  try{const result=await run(config,count,msg=>console.error(name+": "+msg),holdSeconds,roomCount,options);console.log(JSON.stringify({engine:name,...result}));if(result.status!=="passed")failed=true;}
   catch(error){failed=true;console.error(name+": "+error.message);}
 }
 process.exitCode=failed?1:0;

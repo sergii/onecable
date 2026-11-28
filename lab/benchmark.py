@@ -198,6 +198,8 @@ def main():
     parser.add_argument("--warmup", action="store_true")
     parser.add_argument("--batch-size", type=int, default=25)
     parser.add_argument("--interval-ms", type=int, default=0)
+    parser.add_argument("--open-loop-rate", type=int, default=0)
+    parser.add_argument("--max-inflight", type=int, default=64)
     args = parser.parse_args()
     if platform.system() != "Linux" or not pathlib.Path("/sys/fs/cgroup/cgroup.controllers").exists():
         raise SystemExit("This sampler requires Linux with cgroup v2.")
@@ -225,9 +227,11 @@ def main():
         variants = [("onecable-baseline", "onecable", "Onecable", "4096"),
                     ("onecable-candidate", "onecable", "Onecable", "4096"),
                     ("anycable-oss", "anycable", "AnyCable", "")]
-    options = {"payloadBytes": args.payload_bytes, "warmup": args.warmup, "batchSize": args.batch_size, "intervalMs": args.interval_ms}
+    options = {"payloadBytes": args.payload_bytes, "warmup": args.warmup, "batchSize": args.batch_size, "intervalMs": args.interval_ms, "openLoopRate": args.open_loop_rate, "maxInflight": args.max_inflight}
     if args.rounds is not None:
         options["rounds"] = args.rounds
+    if args.open_loop_rate and (args.rounds is None or args.interval_ms):
+        parser.error("open-loop requires explicit rounds and no sequential interval")
     if args.rooms < 1 or any(count < args.rooms for count in args.counts):
         parser.error("rooms must be 1..count")
     results = []

@@ -17,6 +17,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
+      - run: node --test lab/open-loop.test.mjs
       - run: cargo test --locked --all-targets
       - run: cargo clippy --locked --all-targets
       - run: cargo fmt --all -- --check
@@ -94,6 +95,35 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: linux-paced-10k
+          path: benchmark-results/
+          if-no-files-found: warn
+      - if: always()
+        run: docker compose logs --no-color
+      - if: always()
+        run: docker compose down
+
+  throughput:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        rate: [100, 300, 600]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare release images
+        run: |
+          docker compose build onecable
+          docker compose --profile tools pull anycable runner
+      - name: Fixed-rate 10k subscriber load
+        env:
+          RATE: ${{ matrix.rate }}
+        run: |
+          python3 lab/benchmark.py --suite scale --counts 10000 --rooms 100 --repeats 1 --hold 6 --rounds "$((RATE * 10))" --open-loop-rate "$RATE" --payload-bytes 256 --batch-size 100 --warmup
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-throughput-${{ matrix.rate }}
           path: benchmark-results/
           if-no-files-found: warn
       - if: always()
