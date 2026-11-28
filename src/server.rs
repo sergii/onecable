@@ -1,5 +1,5 @@
 use std::{
-    collections::HashMap,
+    sync::Arc,
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
@@ -18,6 +18,8 @@ use serde_json::{json, Value};
 
 use crate::{delivery::{DeliveryMode, Payload}, protocol::{self, Command}, routing::{Bus, Event, ReceiveError, RoutingMode}};
 
+use crate::subscriptions::{Pool, Subscriptions};
+
 pub const DEFAULT_READ_BUFFER_BYTES: usize = 4 * 1024;
 const MAX_SUBSCRIPTIONS: usize = 64;
 const MAX_FRAME_BYTES: usize = 16 * 1024;
@@ -29,6 +31,7 @@ struct AppState {
     read_buffer_size: Option<usize>,
     write_buffer_size: Option<usize>,
     delivery_mode: DeliveryMode,
+    subscription_pool: Option<Arc<Pool>>,
 }
 
 pub fn app() -> Router {
@@ -48,13 +51,18 @@ pub fn app_with_delivery(read_buffer_size: Option<usize>, routing_mode: RoutingM
 }
 
 pub fn app_with_buffers(read_buffer_size: Option<usize>, write_buffer_size: Option<usize>, routing_mode: RoutingMode, delivery_mode: DeliveryMode) -> Router {
+    app_with_subscription_interning(read_buffer_size, write_buffer_size, routing_mode, delivery_mode, false)
+}
+
+pub fn app_with_subscription_interning(read_buffer_size: Option<usize>, write_buffer_size: Option<usize>, routing_mode: RoutingMode, delivery_mode: DeliveryMode, intern: bool) -> Router {
     let events = Bus::new(routing_mode);
+    let subscription_pool = intern.then(|| Arc::new(Pool::default()));
     Router::new()
         .route("/healthz", get(|| async { "ok" }))
         .route("/cable", get(upgrade))
         .route("/_broadcast", post(publish))
         .route("/playground", get(|| async { Html(include_str!("../assets/playground.html")) }))
-        .with_state(AppState { events, read_buffer_size, write_buffer_size, delivery_mode })
+        .with_state(AppState { events, read_buffer_size, write_buffer_size, delivery_mode, subscription_pool })
 }
 
 fn allowed_origin(headers: &HeaderMap) -> bool {
@@ -121,7 +129,7 @@ async fn send_encoded(socket: &mut WebSocket, frame: Utf8Bytes) -> bool {
 
 async fn connection(mut socket: WebSocket, state: AppState) {
     let mut events = state.events.connect();
-    let mut subscriptions: HashMap<String, String> = HashMap::new();
+    let mut subscriptions = Subscriptions::new(state.subscription_pool.clone());
     if !send(&mut socket, protocol::welcome()).await {
         return;
     }
@@ -146,7 +154,7 @@ async fn connection(mut socket: WebSocket, state: AppState) {
                         };
                         match command {
                             Command::Subscribe { identifier } => {
-                                let response = if subscriptions.contains_key(&identifier) {
+                                let response = if subscriptions.get(&identifier).is_some() {
                                     protocol::confirm(&identifier)
                                 } else if subscriptions.len() < MAX_SUBSCRIPTIONS {
                                     match protocol::demo_room(&identifier).or_else(|| protocol::pubsub_room(&identifier)) {
@@ -163,8 +171,9 @@ async fn connection(mut socket: WebSocket, state: AppState) {
                                 if !send(&mut socket, response).await { break; }
                             }
                             Command::Unsubscribe { identifier } => {
-                                if let Some(room) = subscriptions.remove(&identifier) {
-                                    events.unsubscribe(&room);
+                                if let Some(room) = subscriptions.get(&identifier) {
+                                    events.unsubscribe(room);
+                                    subscriptions.remove(&identifier);
                                 }
                             }
                             Command::Message { identifier, data } => {
@@ -173,7 +182,7 @@ async fn connection(mut socket: WebSocket, state: AppState) {
                                 {
                                     if protocol::demo_room(&identifier).is_some() && payload.get("action").and_then(Value::as_str) == Some("speak") {
                                         let _ = state.events.publish(Event {
-                                            room: room.clone(),
+                                            room: room.to_owned(),
                                             payload: Payload::new(json!({"text": payload.get("text").cloned().unwrap_or(Value::Null)}), state.delivery_mode),
                                         });
                                     }
@@ -188,8 +197,8 @@ async fn connection(mut socket: WebSocket, state: AppState) {
             event = events.recv() => {
                 match event {
                     Ok(event) => {
-                        for (identifier, room) in &subscriptions {
-                            if room == &event.room
+                        for (identifier, room) in subscriptions.iter() {
+                            if room == event.room.as_str()
                                 && !send_encoded(&mut socket, event.payload.encode(identifier)).await
                             {
                                 return;

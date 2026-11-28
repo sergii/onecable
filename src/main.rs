@@ -47,6 +47,12 @@ async fn main() -> Result<(), Box<dyn Error>> {
         _ => return Err("ONECABLE_DELIVERY must be individual or shared".into()),
     };
     tracing::info!(?delivery_mode, "Delivery mode configured");
-    axum::serve(listener, onecable::server::app_with_buffers(read_buffer_size, write_buffer_size, routing_mode, delivery_mode)).await?;
+    let intern = match std::env::var("ONECABLE_INTERN_SUBSCRIPTIONS").as_deref() {
+        Ok("1") => true,
+        Ok("0") | Err(std::env::VarError::NotPresent) => false,
+        _ => return Err("ONECABLE_INTERN_SUBSCRIPTIONS must be 0 or 1".into()),
+    };
+    tracing::info!(intern, "Subscription string interning");
+    axum::serve(listener, onecable::server::app_with_subscription_interning(read_buffer_size, write_buffer_size, routing_mode, delivery_mode, intern)).await?;
     Ok(())
 }

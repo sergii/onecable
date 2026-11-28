@@ -22,10 +22,14 @@ async fn start_with_delivery(mode: onecable::routing::RoutingMode, delivery: one
 }
 
 async fn start_with_write_buffer(mode: onecable::routing::RoutingMode, delivery: onecable::delivery::DeliveryMode, write_buffer: Option<usize>) -> (String, tokio::task::JoinHandle<()>) {
+    start_with_interning(mode, delivery, write_buffer, false).await
+}
+
+async fn start_with_interning(mode: onecable::routing::RoutingMode, delivery: onecable::delivery::DeliveryMode, write_buffer: Option<usize>, intern: bool) -> (String, tokio::task::JoinHandle<()>) {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
     let task = tokio::spawn(async move {
-        axum::serve(listener, onecable::server::app_with_buffers(None, write_buffer, mode, delivery)).await.unwrap();
+        axum::serve(listener, onecable::server::app_with_subscription_interning(None, write_buffer, mode, delivery, intern)).await.unwrap();
     });
     (format!("ws://{address}/cable"), task)
 }
@@ -201,4 +205,37 @@ async fn write_buffer_override_preserves_large_frames_and_order() {
         }
         task.abort();
     }
+}
+
+#[tokio::test]
+async fn interned_subscriptions_preserve_distinct_identifiers_and_unsubscribe() {
+    let (url, task) = start_with_interning(
+        onecable::routing::RoutingMode::Indexed,
+        onecable::delivery::DeliveryMode::Shared,
+        None,
+        true,
+    ).await;
+    let mut a = connect(&url).await;
+    let mut b = connect(&url).await;
+    let first = r#"{"channel":"DemoChannel","room":"interned"}"#;
+    let second = r#"{ "room":"interned", "channel":"DemoChannel" }"#;
+    subscribe(&mut a, first).await;
+    subscribe(&mut a, second).await;
+    subscribe(&mut a, first).await;
+    subscribe(&mut b, first).await;
+    let message = json!({"command":"message","identifier":first,"data":"{\"action\":\"speak\",\"text\":\"hello\"}"});
+    transmit(&mut b, message.clone()).await;
+    let mut ids = vec![receive(&mut a).await["identifier"].as_str().unwrap().to_owned(), receive(&mut a).await["identifier"].as_str().unwrap().to_owned()];
+    ids.sort();
+    let mut expected = vec![first.to_owned(), second.to_owned()];
+    expected.sort();
+    assert_eq!(ids, expected);
+    assert_eq!(receive(&mut b).await["identifier"], first);
+    transmit(&mut a, json!({"command":"unsubscribe","identifier":first})).await;
+    subscribe(&mut a, second).await;
+    transmit(&mut b, message).await;
+    assert_eq!(receive(&mut a).await["identifier"], second);
+    assert_eq!(receive(&mut b).await["identifier"], first);
+    assert!(timeout(Duration::from_millis(150), a.next()).await.is_err());
+    task.abort();
 }

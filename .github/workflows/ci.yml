@@ -267,6 +267,7 @@ jobs:
         run: docker compose down
 
   write-buffer:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.pull_request.labels.*.name, 'benchmark-full')
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -281,6 +282,33 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: linux-write-buffer
+          path: benchmark-results/
+          if-no-files-found: warn
+      - if: always()
+        run: docker compose down
+
+  subscription-interning:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare identical release image
+        run: |
+          docker compose build onecable
+          docker compose --profile tools pull runner
+      - name: Compare owned and interned subscription strings
+        run: python3 lab/benchmark.py --suite interning --counts 10000 --rooms 100 --repeats 3 --hold 10 --rounds 100 --payload-bytes 256 --batch-size 100 --warmup
+      - name: Compare 50k capacity
+        if: always()
+        run: |
+          failed=0
+          python3 lab/capacity.py --count 50000 --per-shard 5000 --rooms 100 --hold 15 --memory 2g --engine onecable || failed=1
+          python3 lab/capacity.py --count 50000 --per-shard 5000 --rooms 100 --hold 15 --memory 2g --engine onecable --intern-subscriptions || failed=1
+          exit "$failed"
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-subscription-interning
           path: benchmark-results/
           if-no-files-found: warn
       - if: always()

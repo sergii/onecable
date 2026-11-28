@@ -112,3 +112,12 @@ ONECABLE_WRITE_BUFFER_BYTES is an optional override (0..131072). An empty value 
     python3 lab/benchmark.py --suite write-buffer --counts 10000 --rooms 1 --repeats 3 --hold 10 --rounds 20 --payload-bytes 1024 --batch-size 100 --warmup
 
 Three rotated repetitions per threshold compare RSS, sampled peak, publication CPU and latency. Regression tests verify 12 KiB ordered messages with every supported experimental threshold. Default remains unchanged until measured. The allocator suite remains manually selectable; its corrected prior run is independent of this experiment.
+
+## Active subscription string interning
+
+ONECABLE_INTERN_SUBSCRIPTIONS=1 is experimental and off by default. A shared pool stores exact strings (no JSON normalization) for active connection-local subscription identifiers and stream names. Subscriptions own Arc<str> references; unsubscribe and connection drop release them and remove the last pool entry under the same mutex. Duplicate subscription confirmation does not increment references. The pool shrinks after substantial churn. There is no permanent cache of historical identifiers. The indexed router's own membership strings remain unchanged in this experiment, and high-cardinality active identifiers can increase overhead rather than reduce it. No lock spans socket I/O.
+
+    python3 lab/benchmark.py --suite interning --counts 10000 --rooms 100 --repeats 3 --hold 10 --rounds 100 --payload-bytes 256 --batch-size 100 --warmup
+    python3 lab/capacity.py --count 50000 --per-shard 5000 --rooms 100 --hold 15 --memory 2g --engine onecable --intern-subscriptions
+
+Compare against the owned-string control with identical routing, payload sharing and read/write configuration. Three 10k repeats and one 50k capacity trial per mode. Unit tests cover exact sharing, final-reference cleanup and concurrent churn; WebSocket regression checks opaque identifiers, duplicate subscribe and unsubscribe. This is a low-cardinality workload; high-cardinality and long-running churn benchmarks are follow-ups. Do not change defaults before reviewing measurements.

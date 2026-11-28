@@ -86,6 +86,7 @@ def trial(variant, service, engine, count, repeat, buffer_size, hold, routing_mo
     env["ONECABLE_READ_BUFFER_BYTES"] = buffer_size
     env["ONECABLE_ROUTING"] = routing_mode
     env["ONECABLE_DELIVERY"] = delivery_mode
+    env["ONECABLE_INTERN_SUBSCRIPTIONS"] = "1" if variant == "onecable-interned-strings" else "0"
     write_buffers = {"onecable-write-default": "", "onecable-write-0": "0", "onecable-write-4k": "4096"}
     env["ONECABLE_WRITE_BUFFER_BYTES"] = write_buffers.get(variant, "")
     allocator = variant.removeprefix('onecable-') if variant in ('onecable-glibc','onecable-jemalloc','onecable-mimalloc') else None
@@ -165,6 +166,7 @@ def trial(variant, service, engine, count, repeat, buffer_size, hold, routing_mo
     end_state = json.loads(cmd("docker", "inspect", info["Id"]))[0]["State"]
     result = {"variant": variant, "count": count, "repeat": repeat,
               "allocator_metadata": allocator_metadata,
+              "intern_subscriptions": env["ONECABLE_INTERN_SUBSCRIPTIONS"] == "1",
               "write_buffer_override": env["ONECABLE_WRITE_BUFFER_BYTES"] or None,
               "routing": routing_mode if service == "onecable" else None,
               "delivery": delivery_mode if service == "onecable" else None,
@@ -172,7 +174,7 @@ def trial(variant, service, engine, count, repeat, buffer_size, hold, routing_mo
               "server_running": end_state.get("Running"),
               "image_id": info["Image"], "exit": proc.returncode,
               "runner": state["result"], "samples": samples}
-    summary = {k: result[k] for k in ("variant", "count", "repeat", "image_id", "exit", "runner", "routing", "delivery", "options", "timed_out", "oom_killed", "server_running", "allocator_metadata", "write_buffer_override")}
+    summary = {k: result[k] for k in ("variant", "count", "repeat", "image_id", "exit", "runner", "routing", "delivery", "options", "timed_out", "oom_killed", "server_running", "allocator_metadata", "write_buffer_override", "intern_subscriptions")}
     for key in ("rss_bytes", "cgroup_bytes", "anon_bytes", "socket_bytes"):
         for phase in ("idle", "hold", "post"):
             summary[f"{phase}_{key}"] = median_metric(samples, phase, key)
@@ -202,7 +204,7 @@ def main():
     parser.add_argument("--counts", nargs="+", type=int, default=[10,100,1000])
     parser.add_argument("--repeats", type=int, default=1)
     parser.add_argument("--hold", type=int, default=6)
-    parser.add_argument("--suite", choices=["buffer", "routing", "serialization", "scale", "compact", "allocator", "write-buffer"], default="buffer")
+    parser.add_argument("--suite", choices=["buffer", "routing", "serialization", "scale", "compact", "allocator", "write-buffer", "interning"], default="buffer")
     parser.add_argument("--rooms", type=int, default=1)
     parser.add_argument("--rounds", type=int)
     parser.add_argument("--payload-bytes", type=int, default=0)
@@ -234,6 +236,8 @@ def main():
         variants = [("onecable-individual", "onecable", "Onecable", "4096"),
                     ("onecable-shared", "onecable", "Onecable", "4096"),
                     ("anycable-oss", "anycable", "AnyCable", "")]
+    if args.suite == "interning":
+        variants = [(f"onecable-{name}-strings", "onecable", "Onecable", "4096") for name in ("owned","interned")]
     if args.suite == "write-buffer":
         variants = [(f"onecable-write-{name}", "onecable", "Onecable", "4096") for name in ("default","0","4k")]
     if args.suite == "allocator":
@@ -258,8 +262,8 @@ def main():
             for variant in variants[repeat % len(variants):] + variants[:repeat % len(variants)]:
                 try:
                     results.append(trial(*variant[:3], count, repeat, variant[3], args.hold,
-                                         "indexed-compact" if variant[0] == "onecable-indexed-compact" else ("indexed" if variant[0] in ("onecable-indexed", "onecable-candidate") or args.suite in ("serialization","allocator","write-buffer") else "global"), args.rooms,
-                                         "shared" if variant[0] in ("onecable-shared", "onecable-candidate") or args.suite in ("compact","allocator","write-buffer") else "individual", options))
+                                         "indexed-compact" if variant[0] == "onecable-indexed-compact" else ("indexed" if variant[0] in ("onecable-indexed", "onecable-candidate") or args.suite in ("serialization","allocator","write-buffer","interning") else "global"), args.rooms,
+                                         "shared" if variant[0] in ("onecable-shared", "onecable-candidate") or args.suite in ("compact","allocator","write-buffer","interning") else "individual", options))
                 except Exception as exc:
                     print(f"BENCH_ERROR {variant[0]} {count}: {exc}", flush=True)
                     results.append({"variant":variant[0],"count":count,"repeat":repeat,"error":str(exc)})
