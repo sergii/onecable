@@ -15,6 +15,7 @@ concurrency:
 
 jobs:
   rails-25k:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.pull_request.labels.*.name, 'rails-benchmark-25k')
     runs-on: ubuntu-22.04
     timeout-minutes: 60
     env:
