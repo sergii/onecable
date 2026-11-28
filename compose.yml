@@ -38,8 +38,13 @@ services:
     ports:
       - "127.0.0.1:8099:80"
     volumes:
+      - ./lab/nginx-main.conf:/etc/nginx/nginx.conf:ro
       - ./lab/nginx.conf:/etc/nginx/conf.d/default.conf:ro
       - ./lab:/usr/share/nginx/html:ro
+    ulimits:
+      nofile:
+        soft: 65536
+        hard: 65536
   runner:
     image: node:22-bookworm-slim
     profiles: ["tools"]
