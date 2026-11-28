@@ -10,8 +10,8 @@ const MAX_CACHED_IDENTIFIERS: usize = 16;
 
 #[derive(Clone, Copy, Debug, Default)]
 pub enum DeliveryMode {
-    #[default]
     Individual,
+    #[default]
     Shared,
 }
 

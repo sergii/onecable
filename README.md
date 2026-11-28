@@ -75,3 +75,7 @@ Run `bin/lab up` to start both Onecable (release) and official AnyCable OSS. Ope
 See [architecture](docs/architecture.md) and [roadmap](docs/roadmap.md).
 
 MIT license.
+
+### Engine configuration
+
+The benchmark-validated local default is a 4 KiB read buffer, indexed routing and shared delivery. The historical routing/encoding baseline remains available with `ONECABLE_ROUTING=global ONECABLE_DELIVERY=individual bin/run`. See [performance evidence](docs/benchmarks/2026-11-28-routing-delivery-scale.md). Standalone benchmark results do not establish Rails RPC or production parity.

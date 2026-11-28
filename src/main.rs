@@ -26,14 +26,14 @@ async fn main() -> Result<(), Box<dyn Error>> {
     }
     tracing::info!(read_buffer_bytes = read_buffer_size.unwrap_or(onecable::server::DEFAULT_READ_BUFFER_BYTES), "WebSocket read buffer configured");
     let routing_mode = match std::env::var("ONECABLE_ROUTING").as_deref() {
-        Ok("indexed") => onecable::routing::RoutingMode::Indexed,
-        Ok("global") | Err(std::env::VarError::NotPresent) => onecable::routing::RoutingMode::Global,
+        Ok("indexed") | Err(std::env::VarError::NotPresent) => onecable::routing::RoutingMode::Indexed,
+        Ok("global") => onecable::routing::RoutingMode::Global,
         _ => return Err("ONECABLE_ROUTING must be global or indexed".into()),
     };
     tracing::info!(?routing_mode, "Routing mode configured");
     let delivery_mode = match std::env::var("ONECABLE_DELIVERY").as_deref() {
-        Ok("shared") => onecable::delivery::DeliveryMode::Shared,
-        Ok("individual") | Err(std::env::VarError::NotPresent) => onecable::delivery::DeliveryMode::Individual,
+        Ok("shared") | Err(std::env::VarError::NotPresent) => onecable::delivery::DeliveryMode::Shared,
+        Ok("individual") => onecable::delivery::DeliveryMode::Individual,
         _ => return Err("ONECABLE_DELIVERY must be individual or shared".into()),
     };
     tracing::info!(?delivery_mode, "Delivery mode configured");

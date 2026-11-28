@@ -10,7 +10,7 @@ use tokio_tungstenite::{
 type Client = WebSocketStream<MaybeTlsStream<TcpStream>>;
 
 async fn start() -> (String, tokio::task::JoinHandle<()>) {
-    start_with_mode(onecable::routing::RoutingMode::Global).await
+    start_with_delivery(onecable::routing::RoutingMode::default(), onecable::delivery::DeliveryMode::default()).await
 }
 
 async fn start_with_mode(mode: onecable::routing::RoutingMode) -> (String, tokio::task::JoinHandle<()>) {
@@ -166,4 +166,10 @@ async fn shared_delivery_preserves_distinct_identifiers_and_large_messages() {
         assert_eq!(receive(&mut b).await, json!({"identifier":second,"message":{"text":payload}}));
         task.abort();
     }
+}
+
+#[test]
+fn benchmark_validated_modes_are_defaults() {
+    assert!(matches!(onecable::routing::RoutingMode::default(), onecable::routing::RoutingMode::Indexed));
+    assert!(matches!(onecable::delivery::DeliveryMode::default(), onecable::delivery::DeliveryMode::Shared));
 }

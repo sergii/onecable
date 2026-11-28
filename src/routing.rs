@@ -16,8 +16,8 @@ pub(crate) struct Event {
 
 #[derive(Clone, Copy, Debug, Default)]
 pub enum RoutingMode {
-    #[default]
     Global,
+    #[default]
     Indexed,
 }
 

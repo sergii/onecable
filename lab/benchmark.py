@@ -197,6 +197,7 @@ def main():
     parser.add_argument("--payload-bytes", type=int, default=0)
     parser.add_argument("--warmup", action="store_true")
     parser.add_argument("--batch-size", type=int, default=25)
+    parser.add_argument("--interval-ms", type=int, default=0)
     args = parser.parse_args()
     if platform.system() != "Linux" or not pathlib.Path("/sys/fs/cgroup/cgroup.controllers").exists():
         raise SystemExit("This sampler requires Linux with cgroup v2.")
@@ -224,7 +225,7 @@ def main():
         variants = [("onecable-baseline", "onecable", "Onecable", "4096"),
                     ("onecable-candidate", "onecable", "Onecable", "4096"),
                     ("anycable-oss", "anycable", "AnyCable", "")]
-    options = {"payloadBytes": args.payload_bytes, "warmup": args.warmup, "batchSize": args.batch_size}
+    options = {"payloadBytes": args.payload_bytes, "warmup": args.warmup, "batchSize": args.batch_size, "intervalMs": args.interval_ms}
     if args.rounds is not None:
         options["rounds"] = args.rounds
     if args.rooms < 1 or any(count < args.rooms for count in args.counts):

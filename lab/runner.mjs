@@ -47,6 +47,8 @@ export async function run({ws,http},count=10,report=()=>{},holdSeconds=0,roomCou
   const rounds=options.rounds??(roomCount===1?5:Math.max(30,roomCount));
   const payloadBytes=options.payloadBytes??0;
   const batchSize=options.batchSize??25;
+  const intervalMs=options.intervalMs??0;
+  assert(Number.isInteger(intervalMs)&&intervalMs>=0&&intervalMs<=10000,"Publication interval must be 0..10000 ms");
   assert(Number.isInteger(batchSize)&&batchSize>=1&&batchSize<=250,"Batch size must be 1..250");
   assert(Number.isInteger(rounds)&&rounds>=1&&rounds<=1000,"Rounds must be 1..1000");
   assert(Number.isInteger(payloadBytes)&&payloadBytes>=0&&payloadBytes<=12000,"Payload bytes must be 0..12000");
@@ -92,6 +94,9 @@ export async function run({ws,http},count=10,report=()=>{},holdSeconds=0,roomCou
     report("BENCH_PUBLISH_START");
     const publishStart=performance.now();
     for(let round=0;round<rounds;round++){
+      // Sequential paced publication, not an open-loop saturation test.
+      const delay=publishStart+round*intervalMs-performance.now();
+      if(delay>0) await sleep(delay);
       const token=suffix+"-"+round;
       const selected=round%roomCount;
       const recipients=groups[selected];
@@ -127,7 +132,7 @@ export async function run({ws,http},count=10,report=()=>{},holdSeconds=0,roomCou
     assert(clients.filter(c=>c!==old).every(c=>!c.closed&&!c.error&&c.duplicates===0),"Unexpected disconnect or duplicate after reconnect");
     report("Private delivery and reconnect passed");
     samples.sort((a,b)=>a-b);
-    return {status:"passed",connections:count+1,rooms:roomCount,rounds,batchSize,payloadBytes:payloadBytes||text.length,publishMs,connectMs,expectedDeliveries,deliveries:samples.length,observedDeliveriesPerSecond:samples.length/(publishMs/1000),p50:quantile(samples,.5),p95:quantile(samples,.95),p99:quantile(samples,.99)};
+    return {status:"passed",connections:count+1,rooms:roomCount,rounds,batchSize,intervalMs,payloadBytes:payloadBytes||text.length,publishMs,connectMs,expectedDeliveries,deliveries:samples.length,observedDeliveriesPerSecond:samples.length/(publishMs/1000),p50:quantile(samples,.5),p95:quantile(samples,.95),p99:quantile(samples,.99)};
   }finally{
     for(const c of clients)if(c.ws.readyState<2)c.ws.close();
   }

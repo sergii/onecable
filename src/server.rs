@@ -35,11 +35,11 @@ pub fn app() -> Router {
 }
 
 pub fn app_with_read_buffer(read_buffer_size: Option<usize>) -> Router {
-    app_with_config(read_buffer_size, RoutingMode::Global)
+    app_with_config(read_buffer_size, RoutingMode::default())
 }
 
 pub fn app_with_config(read_buffer_size: Option<usize>, routing_mode: RoutingMode) -> Router {
-    app_with_delivery(read_buffer_size, routing_mode, DeliveryMode::Individual)
+    app_with_delivery(read_buffer_size, routing_mode, DeliveryMode::default())
 }
 
 pub fn app_with_delivery(read_buffer_size: Option<usize>, routing_mode: RoutingMode, delivery_mode: DeliveryMode) -> Router {
