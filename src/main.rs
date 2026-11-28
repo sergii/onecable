@@ -55,6 +55,12 @@ async fn main() -> Result<(), Box<dyn Error>> {
         _ => return Err("ONECABLE_INTERN_SUBSCRIPTIONS must be 0 or 1".into()),
     };
     tracing::info!(intern, "Subscription string interning");
-    axum::serve(listener, onecable::server::app_with_subscription_interning(read_buffer_size, write_buffer_size, routing_mode, delivery_mode, intern)).await?;
+    let shared_heartbeat = match std::env::var("ONECABLE_SHARED_HEARTBEAT").as_deref() {
+        Ok("1") => true,
+        Ok("0") | Err(std::env::VarError::NotPresent) => false,
+        _ => return Err("ONECABLE_SHARED_HEARTBEAT must be 0 or 1".into()),
+    };
+    tracing::info!(shared_heartbeat, "Shared heartbeat encoding");
+    axum::serve(listener, onecable::server::app_with_heartbeat(read_buffer_size, write_buffer_size, routing_mode, delivery_mode, intern, shared_heartbeat)).await?;
     Ok(())
 }

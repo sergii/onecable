@@ -344,6 +344,7 @@ jobs:
         run: docker compose down
 
   small-registry:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.pull_request.labels.*.name, 'benchmark-full')
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -366,6 +367,30 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: linux-small-registry
+          path: benchmark-results/
+          if-no-files-found: warn
+      - if: always()
+        run: docker compose down
+
+  shared-heartbeat:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare identical release image
+        run: |
+          docker compose build onecable
+          docker compose --profile tools pull runner
+      - name: Compare heartbeat encoding CPU with 50k sockets
+        run: |
+          failed=0
+          python3 lab/capacity.py --count 50000 --per-shard 5000 --rooms 100 --hold 30 --memory 2g --engine onecable || failed=1
+          python3 lab/capacity.py --count 50000 --per-shard 5000 --rooms 100 --hold 30 --memory 2g --engine onecable --shared-heartbeat || failed=1
+          exit "$failed"
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-shared-heartbeat
           path: benchmark-results/
           if-no-files-found: warn
       - if: always()

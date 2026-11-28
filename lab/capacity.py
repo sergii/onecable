@@ -30,20 +30,20 @@ def wait_files(control, kind, workers, seconds, samples, pid, cg, phase):
         time.sleep(.5)
     raise RuntimeError(f"Timeout waiting for {kind}: {sum(p.exists() for p in paths)}/{workers}")
 
-def trial(service, count, per_shard, rooms, hold, memory, rate=0, duration=10, routing='indexed', allocator=None, intern=False, active_per_shard=None):
+def trial(service, count, per_shard, rooms, hold, memory, rate=0, duration=10, routing='indexed', allocator=None, intern=False, active_per_shard=None, shared_heartbeat=False):
     workers = count // per_shard
     active_per_shard = per_shard if active_per_shard is None else active_per_shard
     active_count = workers * active_per_shard
     run_id = "scale-" + uuid.uuid4().hex
     env = dict(os.environ, ONECABLE_READ_BUFFER_BYTES="4096", ONECABLE_ROUTING=routing,
-               ONECABLE_DELIVERY="shared", ONECABLE_INTERN_SUBSCRIPTIONS="1" if intern else "0", LAB_SERVER_MEMORY=memory, LAB_SERVER_NOFILE="262144")
+               ONECABLE_DELIVERY="shared", ONECABLE_SHARED_HEARTBEAT="1" if shared_heartbeat else "0", ONECABLE_INTERN_SUBSCRIPTIONS="1" if intern else "0", LAB_SERVER_MEMORY=memory, LAB_SERVER_NOFILE="262144")
     if allocator and service == "onecable":
         from allocator import configure, verify
         configure(env, allocator)
     names = []
     samples = []
     rounds = rate * duration if rate else rooms
-    result = {"engine": service, "intern_subscriptions": intern if service == "onecable" else None, "routing": routing if service == "onecable" else None, "rate": rate, "rounds": rounds, "subscribers": active_count, "idle_connections": count - active_count, "shards": workers,
+    result = {"engine": service, "shared_heartbeat": shared_heartbeat if service == "onecable" else None, "intern_subscriptions": intern if service == "onecable" else None, "routing": routing if service == "onecable" else None, "rate": rate, "rounds": rounds, "subscribers": active_count, "idle_connections": count - active_count, "shards": workers,
               "expected_connections": count + workers, "expected_deliveries": sum(active_count // rooms + (seq % rooms < active_count % rooms) for seq in range(rounds)),
               "server_memory_limit": memory, "status": "failed"}
     with tempfile.TemporaryDirectory(prefix="onecable-shards-") as directory:
@@ -116,7 +116,7 @@ def trial(service, count, per_shard, rooms, hold, memory, rate=0, duration=10, r
                 put(control / "done.json", {"rounds": rooms})
             reports = wait_files(control, "result", workers, 30, samples, pid, cg, "drain")
             result["worker_results"] = reports
-            for key in ("received", "missing", "unexpected", "duplicates", "wrongRoom", "disconnected", "idleWithoutHeartbeat"):
+            for key in ("received", "missing", "unexpected", "duplicates", "wrongRoom", "disconnected", "idleWithoutHeartbeat", "totalHeartbeats", "withoutHeartbeat"):
                 result[key] = sum(x[key] for x in reports)
             result["drain_timed_out"] = any(x["drainTimedOut"] for x in reports)
             state = json.loads(cmd("docker", "inspect", info["Id"]))[0]["State"]
@@ -155,7 +155,10 @@ def trial(service, count, per_shard, rooms, hold, memory, rate=0, duration=10, r
             result[f"post_last_{key}"] = statistics.median(post[-6:])
         values = [x[key] for x in samples if x[key] is not None]
         result[f"sampled_peak_{key}"] = max(values) if values else None
-    (OUT / f"capacity-{service}-{count}-{rate}-{routing}-{allocator or 'default'}-{int(intern)}-{active_per_shard}.json").write_text(json.dumps({"result":result,"samples":samples},indent=2))
+    for phase in ("idle", "hold", "publish", "post"):
+        points = [s for s in samples if s["phase"] == phase and s["cpu_usec"] is not None]
+        result[f"{phase}_cpu_cores"] = ((points[-1]["cpu_usec"] - points[0]["cpu_usec"]) / 1e6 / (points[-1]["time"] - points[0]["time"])) if len(points) > 1 else None
+    (OUT / f"capacity-{service}-{count}-{rate}-{routing}-{allocator or 'default'}-{int(intern)}-{active_per_shard}-{int(shared_heartbeat)}.json").write_text(json.dumps({"result":result,"samples":samples},indent=2))
     print("CAPACITY_RESULT "+json.dumps(result),flush=True)
     return result
 
@@ -173,6 +176,7 @@ def main():
     parser.add_argument("--allocator",choices=["glibc","jemalloc","mimalloc"])
     parser.add_argument("--intern-subscriptions",action="store_true")
     parser.add_argument("--active-per-shard",type=int)
+    parser.add_argument("--shared-heartbeat",action="store_true")
     args=parser.parse_args()
     if not (1<=args.per_shard<=10000 and args.per_shard<=args.count<=100000 and args.count%args.per_shard==0 and 1<=args.rooms<=args.count and 5<=args.hold<=60):
         parser.error("Invalid capacity configuration")
@@ -186,7 +190,7 @@ def main():
         parser.error("Receipt budget exceeded")
     OUT.mkdir(exist_ok=True)
     (OUT/"capacity-environment.json").write_text(json.dumps({"commit":cmd("git","rev-parse","HEAD"),"cpu":cmd("lscpu"),"kernel":platform.release(),"docker":cmd("docker","version"),"host_memory":pathlib.Path("/proc/meminfo").read_text()},indent=2))
-    results=[trial(service,args.count,args.per_shard,args.rooms,args.hold,args.memory,args.rate,args.duration,args.routing,args.allocator,args.intern_subscriptions,args.active_per_shard) for service in (("onecable","anycable") if args.engine=="both" else (args.engine,))]
+    results=[trial(service,args.count,args.per_shard,args.rooms,args.hold,args.memory,args.rate,args.duration,args.routing,args.allocator,args.intern_subscriptions,args.active_per_shard,args.shared_heartbeat) for service in (("onecable","anycable") if args.engine=="both" else (args.engine,))]
     if any(r["status"]!="passed" for r in results):
         raise SystemExit(1)
 

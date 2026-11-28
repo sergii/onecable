@@ -138,3 +138,11 @@ ONECABLE_ROUTING=indexed-small-registry is opt-in. With interning disabled, the 
     python3 lab/capacity.py --count 50000 --per-shard 5000 --rooms 100 --hold 15 --memory 2g --engine onecable --routing indexed-small-registry
 
 CI compares one subscription per target connection. Unit coverage includes 64 identifiers and reference-count cleanup. High-subscription-count performance and a hybrid representation remain follow-ups. Default unchanged.
+
+## Shared heartbeat encoding
+
+ONECABLE_SHARED_HEARTBEAT=1 is an opt-in experiment. Cache the encoded Action Cable ping frame for its exact Unix second, returning Utf8Bytes clones to connections. The cache stores only one frame, even after a clock rollback. Keep each connection's existing 3-second timer, missed-tick policy, socket send timeout and timestamp calculation; no synchronized global heartbeat broadcast. No lock spans socket I/O. A shared mutex can add contention, so CPU improvement is not assumed.
+
+    python3 lab/capacity.py --count 50000 --per-shard 5000 --rooms 100 --hold 30 --memory 2g --engine onecable --shared-heartbeat
+
+One control and one candidate on the same host, all subscribed, 30-second hold. Report sampled hold CPU cores (aggregate server CPU seconds per wall second), RSS and cgroup memory, heartbeat counts and delivery checks. Heartbeat counts include connection setup and drain; they are not an isolated hold-rate measurement. Unit tests verify exact timestamps across concurrent calls and clock rollback; socket test verifies pings and subsequent subscription. No default change. Repeat to confirm small CPU differences before adoption.

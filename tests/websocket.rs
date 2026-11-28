@@ -26,10 +26,14 @@ async fn start_with_write_buffer(mode: onecable::routing::RoutingMode, delivery:
 }
 
 async fn start_with_interning(mode: onecable::routing::RoutingMode, delivery: onecable::delivery::DeliveryMode, write_buffer: Option<usize>, intern: bool) -> (String, tokio::task::JoinHandle<()>) {
+    start_with_heartbeat(mode, delivery, write_buffer, intern, false).await
+}
+
+async fn start_with_heartbeat(mode: onecable::routing::RoutingMode, delivery: onecable::delivery::DeliveryMode, write_buffer: Option<usize>, intern: bool, shared: bool) -> (String, tokio::task::JoinHandle<()>) {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
     let task = tokio::spawn(async move {
-        axum::serve(listener, onecable::server::app_with_subscription_interning(None, write_buffer, mode, delivery, intern)).await.unwrap();
+        axum::serve(listener, onecable::server::app_with_heartbeat(None, write_buffer, mode, delivery, intern, shared)).await.unwrap();
     });
     (format!("ws://{address}/cable"), task)
 }
@@ -250,5 +254,25 @@ async fn lazy_queue_preserves_welcome_heartbeat_and_first_subscription() {
     let data = json!({"action":"speak","text":"first"}).to_string();
     transmit(&mut client, json!({"command":"message","identifier":id,"data":data})).await;
     assert_eq!(receive(&mut client).await, json!({"identifier":id,"message":{"text":"first"}}));
+    task.abort();
+}
+
+#[tokio::test]
+async fn shared_heartbeat_preserves_timestamp_and_subscription() {
+    let (url, task) = start_with_heartbeat(onecable::routing::RoutingMode::Indexed,
+        onecable::delivery::DeliveryMode::Shared, None, false, true).await;
+    let mut a = connect(&url).await;
+    let mut b = connect(&url).await;
+    for client in [&mut a, &mut b] {
+        let ping = receive(client).await;
+        assert_eq!(ping["type"], "ping");
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
+        assert!(ping["message"].as_u64().unwrap().abs_diff(now) <= 5);
+    }
+    let id = r#"{"channel":"DemoChannel","room":"heartbeat"}"#;
+    subscribe(&mut a, id).await;
+    let data = json!({"action":"speak","text":"ok"}).to_string();
+    transmit(&mut a, json!({"command":"message","identifier":id,"data":data})).await;
+    assert_eq!(receive(&mut a).await, json!({"identifier":id,"message":{"text":"ok"}}));
     task.abort();
 }

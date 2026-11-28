@@ -74,7 +74,7 @@ try{
     for(const seq of c.seen){if(acceptedSet.has(seq))received++;else unexpected++;}
     missing+=expected(c)-receivedAccepted(c);
   }
-  const result={connections:clients.length,subscribers:active,idle:count-active,idleWithoutHeartbeat:clients.filter(c=>c.assigned===-2&&c.pings===0).length,received,missing,unexpected,duplicates:clients.reduce((n,c)=>n+c.duplicates,0),wrongRoom:clients.reduce((n,c)=>n+c.wrong,0),disconnected:clients.filter(c=>c.closed||c.error).length,drainTimedOut};
+  const result={connections:clients.length,subscribers:active,idle:count-active,idleWithoutHeartbeat:clients.filter(c=>c.assigned===-2&&c.pings===0).length,totalHeartbeats:clients.reduce((n,c)=>n+c.pings,0),withoutHeartbeat:clients.filter(c=>c.pings===0).length,received,missing,unexpected,duplicates:clients.reduce((n,c)=>n+c.duplicates,0),wrongRoom:clients.reduce((n,c)=>n+c.wrong,0),disconnected:clients.filter(c=>c.closed||c.error).length,drainTimedOut};
   write("result",result);
   // Keep sockets alive until the host has sampled the end of the trial.
   await waitFor(()=>fs.existsSync("/control/release.json"),30000,"release");

@@ -19,6 +19,7 @@ use serde_json::{json, Value};
 use crate::{delivery::{DeliveryMode, Payload}, protocol::{self, Command}, routing::{Bus, Event, ReceiveError, RoutingMode}};
 
 use crate::subscriptions::{Pool, Subscriptions};
+use crate::heartbeat::Heartbeat;
 
 pub const DEFAULT_READ_BUFFER_BYTES: usize = 4 * 1024;
 const MAX_SUBSCRIPTIONS: usize = 64;
@@ -33,6 +34,7 @@ struct AppState {
     delivery_mode: DeliveryMode,
     subscription_pool: Option<Arc<Pool>>,
     small_registry: bool,
+    heartbeat_cache: Option<Arc<Heartbeat>>,
 }
 
 pub fn app() -> Router {
@@ -56,7 +58,12 @@ pub fn app_with_buffers(read_buffer_size: Option<usize>, write_buffer_size: Opti
 }
 
 pub fn app_with_subscription_interning(read_buffer_size: Option<usize>, write_buffer_size: Option<usize>, routing_mode: RoutingMode, delivery_mode: DeliveryMode, intern: bool) -> Router {
+    app_with_heartbeat(read_buffer_size, write_buffer_size, routing_mode, delivery_mode, intern, false)
+}
+
+pub fn app_with_heartbeat(read_buffer_size: Option<usize>, write_buffer_size: Option<usize>, routing_mode: RoutingMode, delivery_mode: DeliveryMode, intern: bool, shared_heartbeat: bool) -> Router {
     let events = Bus::new(routing_mode);
+    let heartbeat_cache = shared_heartbeat.then(|| Arc::new(Heartbeat::default()));
     let subscription_pool = intern.then(|| Arc::new(Pool::default()));
     let small_registry = matches!(routing_mode, RoutingMode::IndexedSmallRegistry);
     Router::new()
@@ -64,7 +71,7 @@ pub fn app_with_subscription_interning(read_buffer_size: Option<usize>, write_bu
         .route("/cable", get(upgrade))
         .route("/_broadcast", post(publish))
         .route("/playground", get(|| async { Html(include_str!("../assets/playground.html")) }))
-        .with_state(AppState { events, read_buffer_size, write_buffer_size, delivery_mode, subscription_pool, small_registry })
+        .with_state(AppState { events, read_buffer_size, write_buffer_size, delivery_mode, subscription_pool, small_registry, heartbeat_cache })
 }
 
 fn allowed_origin(headers: &HeaderMap) -> bool {
@@ -150,7 +157,12 @@ async fn connection(mut socket: WebSocket, state: AppState) {
             _ = heartbeat.tick() => {
                 let epoch = SystemTime::now().duration_since(UNIX_EPOCH)
                     .unwrap_or_default().as_secs();
-                if !send(&mut socket, protocol::ping(epoch)).await { break; }
+                let sent = if let Some(cache) = &state.heartbeat_cache {
+                    send_encoded(&mut socket, cache.frame(epoch)).await
+                } else {
+                    send(&mut socket, protocol::ping(epoch)).await
+                };
+                if !sent { break; }
             }
             incoming = socket.recv() => {
                 match incoming {
