@@ -206,6 +206,8 @@ GEM
     prism (2.1.0-x86_64-darwin)
     prism (2.1.0-x86_64-linux-gnu)
     prism (2.1.0-x86_64-linux-musl)
+    puma (6.6.1)
+      nio4r (~> 2.0)
     racc (1.8.1)
     rack (3.1.24)
     rack-session (2.1.2)
@@ -254,6 +256,10 @@ GEM
       prism (>= 1.6.0)
       rbs (>= 4.0.0)
       tsort
+    redis (5.4.1)
+      redis-client (>= 0.22.0)
+    redis-client (0.31.0)
+      connection_pool
     reline (0.7.0)
       io-console (~> 0.5)
     ruby-next-core (1.2.1)
@@ -262,6 +268,9 @@ GEM
     thor (1.5.0)
     timeout (0.6.1)
     tsort (0.2.0)
+    turbo-rails (2.0.16)
+      actionpack (>= 7.1.0)
+      railties (>= 7.1.0)
     tzinfo (2.0.6)
       concurrent-ruby (~> 1.0)
     useragent (0.16.11)
@@ -284,7 +293,10 @@ PLATFORMS
 DEPENDENCIES
   anycable (= 1.5.2)
   anycable-rails (= 1.5.5)
+  puma (~> 6.6.0)
   rails (= 7.2.2.1)
+  redis (= 5.4.1)
+  turbo-rails (= 2.0.16)
 
 RUBY VERSION
    ruby 3.3.6p108
