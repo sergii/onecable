@@ -208,6 +208,7 @@ jobs:
         run: docker compose down
 
   compact-router:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.pull_request.labels.*.name, 'benchmark-full')
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -229,5 +230,37 @@ jobs:
           name: linux-compact-router
           path: benchmark-results/
           if-no-files-found: warn
+      - if: always()
+        run: docker compose down
+
+  allocator:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    env:
+      LAB_BUILD_TARGET: allocator-lab
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build identical release binary with allocator libraries
+        run: |
+          docker compose build onecable
+          docker compose --profile tools pull runner
+      - name: Three rotated trials per allocator, 10k dense fan-out
+        run: python3 lab/benchmark.py --suite allocator --counts 10000 --rooms 1 --repeats 3 --hold 10 --rounds 20 --payload-bytes 1024 --batch-size 100 --warmup
+      - name: Compare 50k capacity and post-close memory
+        if: always()
+        run: |
+          failed=0
+          for allocator in glibc jemalloc mimalloc; do
+            python3 lab/capacity.py --count 50000 --per-shard 5000 --rooms 100 --hold 15 --memory 2g --engine onecable --routing indexed --allocator "$allocator" || failed=1
+          done
+          exit "$failed"
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-allocator
+          path: benchmark-results/
+          if-no-files-found: warn
+      - if: always()
+        run: docker compose logs --no-color
       - if: always()
         run: docker compose down

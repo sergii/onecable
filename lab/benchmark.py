@@ -86,12 +86,17 @@ def trial(variant, service, engine, count, repeat, buffer_size, hold, routing_mo
     env["ONECABLE_READ_BUFFER_BYTES"] = buffer_size
     env["ONECABLE_ROUTING"] = routing_mode
     env["ONECABLE_DELIVERY"] = delivery_mode
+    allocator = variant.removeprefix('onecable-') if variant in ('onecable-glibc','onecable-jemalloc','onecable-mimalloc') else None
+    if allocator:
+        from allocator import configure, verify
+        configure(env, allocator)
     print(f"TRIAL {variant} n={count} repeat={repeat}", flush=True)
     # Keep the other server stopped while measuring this variant.
     compose("stop", "anycable" if service == "onecable" else "onecable", env=env)
     compose("up", "-d", "--no-deps", "--force-recreate", service, env=env)
     info = inspect(service)
     wait_health(service, info)
+    allocator_metadata = verify(info["Id"], allocator) if allocator else None
     pid = info["State"]["Pid"]
     cg = cgroup_for(pid)
     samples = []
@@ -145,7 +150,7 @@ def trial(variant, service, engine, count, repeat, buffer_size, hold, routing_mo
         time.sleep(.25)
     proc.wait()
     thread.join(timeout=5)
-    for _ in range(6):
+    for _ in range(60 if allocator else 6):
         samples.append(sample(pid, cg, "post"))
         time.sleep(.5)
     # The hold marker precedes publication by hold seconds; trim its last second.
@@ -157,16 +162,19 @@ def trial(variant, service, engine, count, repeat, buffer_size, hold, routing_mo
                 s["phase"] = "publish"
     end_state = json.loads(cmd("docker", "inspect", info["Id"]))[0]["State"]
     result = {"variant": variant, "count": count, "repeat": repeat,
+              "allocator_metadata": allocator_metadata,
               "routing": routing_mode if service == "onecable" else None,
               "delivery": delivery_mode if service == "onecable" else None,
               "options": options, "timed_out": timed_out, "oom_killed": end_state.get("OOMKilled"),
               "server_running": end_state.get("Running"),
               "image_id": info["Image"], "exit": proc.returncode,
               "runner": state["result"], "samples": samples}
-    summary = {k: result[k] for k in ("variant", "count", "repeat", "image_id", "exit", "runner", "routing", "delivery", "options", "timed_out", "oom_killed", "server_running")}
+    summary = {k: result[k] for k in ("variant", "count", "repeat", "image_id", "exit", "runner", "routing", "delivery", "options", "timed_out", "oom_killed", "server_running", "allocator_metadata")}
     for key in ("rss_bytes", "cgroup_bytes", "anon_bytes", "socket_bytes"):
         for phase in ("idle", "hold", "post"):
             summary[f"{phase}_{key}"] = median_metric(samples, phase, key)
+        post = [s[key] for s in samples if s["phase"] == "post" and s[key] is not None]
+        summary[f"post_last_{key}"] = statistics.median(post[-6:]) if post else None
         observed = [s[key] for s in samples if s[key] is not None]
         summary[f"sampled_peak_{key}"] = max(observed) if observed else None
     for phase in ("idle", "hold", "post"):
@@ -191,7 +199,7 @@ def main():
     parser.add_argument("--counts", nargs="+", type=int, default=[10,100,1000])
     parser.add_argument("--repeats", type=int, default=1)
     parser.add_argument("--hold", type=int, default=6)
-    parser.add_argument("--suite", choices=["buffer", "routing", "serialization", "scale", "compact"], default="buffer")
+    parser.add_argument("--suite", choices=["buffer", "routing", "serialization", "scale", "compact", "allocator"], default="buffer")
     parser.add_argument("--rooms", type=int, default=1)
     parser.add_argument("--rounds", type=int)
     parser.add_argument("--payload-bytes", type=int, default=0)
@@ -223,6 +231,8 @@ def main():
         variants = [("onecable-individual", "onecable", "Onecable", "4096"),
                     ("onecable-shared", "onecable", "Onecable", "4096"),
                     ("anycable-oss", "anycable", "AnyCable", "")]
+    if args.suite == "allocator":
+        variants = [(f"onecable-{name}", "onecable", "Onecable", "4096") for name in ("glibc","jemalloc","mimalloc")]
     if args.suite == "compact":
         variants = [("onecable-indexed", "onecable", "Onecable", "4096"),
                     ("onecable-indexed-compact", "onecable", "Onecable", "4096")]
@@ -243,8 +253,8 @@ def main():
             for variant in variants[repeat % len(variants):] + variants[:repeat % len(variants)]:
                 try:
                     results.append(trial(*variant[:3], count, repeat, variant[3], args.hold,
-                                         "indexed-compact" if variant[0] == "onecable-indexed-compact" else ("indexed" if variant[0] in ("onecable-indexed", "onecable-candidate") or args.suite == "serialization" else "global"), args.rooms,
-                                         "shared" if variant[0] in ("onecable-shared", "onecable-candidate") or args.suite == "compact" else "individual", options))
+                                         "indexed-compact" if variant[0] == "onecable-indexed-compact" else ("indexed" if variant[0] in ("onecable-indexed", "onecable-candidate") or args.suite in ("serialization","allocator") else "global"), args.rooms,
+                                         "shared" if variant[0] in ("onecable-shared", "onecable-candidate") or args.suite in ("compact","allocator") else "individual", options))
                 except Exception as exc:
                     print(f"BENCH_ERROR {variant[0]} {count}: {exc}", flush=True)
                     results.append({"variant":variant[0],"count":count,"repeat":repeat,"error":str(exc)})

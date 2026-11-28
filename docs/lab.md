@@ -92,3 +92,13 @@ To avoid unnecessary CI duplication, historical heavy suites run on workflow_dis
 ## Compact indexed queues
 
 `ONECABLE_ROUTING=indexed-compact` is experimental. It queues `Arc<Event>` instead of cloning the entire event for each connection, while preserving the 256-event limit and lag-disconnect semantics. The existing indexed router remains the default. This may shrink Tokio channel blocks and avoid room-string allocation per recipient; actual RSS and CPU effects require measurement. CI compares three repetitions of 10k dense fan-out and one 50k capacity trial per mode, holding shared delivery and 4 KiB read buffers constant. Historical heavy jobs, including the 100k and split throughput jobs, remain available on manual dispatch or benchmark-full label.
+
+## Allocator experiment
+
+The separate allocator-lab Docker target contains Debian glibc, jemalloc and mimalloc packages. All variants run the same dynamically linked release binary. Only LD_PRELOAD changes; the ordinary runtime image and Cargo.lock remain unchanged. Each trial verifies actual /proc/1/maps, the binary SHA-256 and package versions; a preload mismatch is a failed experiment. The glibc control has neither alternative allocator mapped. This is a Linux dynamic-interposition experiment, not a compile-time Rust global allocator change.
+
+    LAB_BUILD_TARGET=allocator-lab docker compose build onecable
+    LAB_BUILD_TARGET=allocator-lab python3 lab/benchmark.py --suite allocator --counts 10000 --rooms 1 --repeats 3 --hold 10 --rounds 20 --payload-bytes 1024 --batch-size 100 --warmup
+    LAB_BUILD_TARGET=allocator-lab python3 lab/capacity.py --count 50000 --per-shard 5000 --rooms 100 --hold 15 --memory 2g --engine onecable --routing indexed --allocator jemalloc
+
+All allocator trials use the validated indexed router, shared delivery and 4 KiB read buffer, not experimental compact queues. Three rotated 10k trials and one 50k trial per allocator record hold/peak RSS, cgroup usage, publication latency and CPU where available, and 30 seconds of post-close samples. Post-close retained RSS is not evidence of a leak; allocator caches and OS memory reclamation differ. No new allocator is selected until results are reviewed. Heavy historical jobs, including compact-router, remain available via manual dispatch or benchmark-full label.
