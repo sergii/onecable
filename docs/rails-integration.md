@@ -49,3 +49,5 @@ src/authenticated.rs provides a separate embeddable Axum router with an injected
 This is not yet a production server: real Ruby compatibility, rejection/transmission semantics, cancellation during in-flight commands, global admission control, aggregate per-session budgets, TLS, broker authentication, remote disconnect semantics and stateful disconnect callbacks remain open. It has not been wired to the CLI binary. Existing demo and benchmark behavior remains unchanged.
 
 Added a loopback-only authenticated executable in crates/onecable-grpc/src/main.rs and real Rails WebSocket integration test. Existing mock WebSocket transport tests passed in run 46099546034. Previous gRPC mock deadline test failed and Rails fixture setup failed because Ruby 3.3.6 is unavailable on Ubuntu 26.04; addressed both in this change, awaiting CI. No production claim.
+
+Added a gated official Action Cable JavaScript client conformance test using Chromium and the pinned Rails gem asset, with cookie-based fixture authentication and the existing localhost-only executable. Pending CI; no claim of browser compatibility yet.

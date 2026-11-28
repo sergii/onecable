@@ -524,6 +524,30 @@ jobs:
       - name: Run full WebSocket to Rails conformance
         if: success() || failure()
         run: cargo test --locked --manifest-path crates/onecable-grpc/Cargo.toml --test rails_websocket -- --ignored --test-threads=1
+      - name: Install browser test dependencies
+        if: success()
+        run: |
+          python3 -m venv "$RUNNER_TEMP/onecable-browser"
+          "$RUNNER_TEMP/onecable-browser/bin/pip" install playwright==1.51.1
+          "$RUNNER_TEMP/onecable-browser/bin/playwright" install --with-deps chromium
+      - name: Test official Action Cable client in Chromium
+        if: success()
+        run: |
+          export ACTION_CABLE_JS="$(cd examples/rails-reference && bundle show actioncable)/app/assets/javascripts/action_cable.js"
+          test -f "$ACTION_CABLE_JS"
+          export ONECABLE_ALLOWED_ORIGIN=http://localhost:8082
+          export ONECABLE_CABLE_URL=http://localhost:8082/cable
+          cargo build --locked --manifest-path crates/onecable-grpc/Cargo.toml
+          crates/onecable-grpc/target/debug/onecable-grpc > examples/rails-reference/tmp/websocket.log 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          ready=0
+          for attempt in $(seq 1 30); do
+            if curl -fsS http://localhost:8082/healthz >/dev/null; then ready=1; break; fi
+            sleep 1
+          done
+          test "$ready" = 1
+          "$RUNNER_TEMP/onecable-browser/bin/python" examples/rails-reference/test/browser.py
       - name: Record fixture evidence
         if: always()
         run: |

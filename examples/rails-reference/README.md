@@ -24,3 +24,9 @@ The separate executable listens at 127.0.0.1:8082 by default and accepts only th
     cargo test --manifest-path crates/onecable-grpc/Cargo.toml --test rails_websocket -- --ignored --test-threads=1
 
 The test uses a Rust protocol client, not the official browser client yet. It does not exercise a real message broker. Fixture dependencies and the new Rust dependency graph need successful CI resolution before committing their lockfiles. Ubuntu 22.04 is pinned for the historical Ruby build.
+
+## Official Action Cable browser client
+
+The browser conformance test uses the JavaScript asset installed by the pinned actioncable Rails gem (not an independently implemented wire client). Playwright launches Chromium, sets a local-only fixture cookie, loads the official client bundle, and exercises createConsumer, subscriptions.create, perform, unsubscribe and disconnect. It checks invalid authentication, two authorized users, cross-user subscription rejection, direct transmissions and Rails callback evidence. Cookies and header tokens must agree if both are present. These fixed credentials are test fixtures, not a production authentication design.
+
+CI runs this only after the direct RPC and Rust WebSocket conformance steps pass. It uses a separate local process on port 8082; no broker is exercised and no claim about Turbo Streams or cross-process broadcast compatibility is made.

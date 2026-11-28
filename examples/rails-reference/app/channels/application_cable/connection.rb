@@ -4,7 +4,10 @@ module ApplicationCable
 
     def connect
       # Fixed fixture identities are intentionally restricted to local integration tests.
-      token = request.headers["X-Reference-Token"]
+      header_token = request.headers["X-Reference-Token"]
+      cookie_token = request.cookies["reference_token"]
+      reject_unauthorized_connection if header_token && cookie_token && header_token != cookie_token
+      token = header_token || cookie_token
       self.current_user = {"fixture-alice" => "alice", "fixture-bob" => "bob"}[token]
       reject_unauthorized_connection unless current_user
       ReferenceEvents.record("connect", current_user)
