@@ -6,6 +6,7 @@ services:
     environment:
       ONECABLE_HOST: 0.0.0.0
       ONECABLE_INSECURE_LAB: "1"
+      ONECABLE_READ_BUFFER_BYTES: "${ONECABLE_READ_BUFFER_BYTES:-}"
     ports:
       - "127.0.0.1:8081:8080"
     cpus: 2

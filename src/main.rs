@@ -14,6 +14,17 @@ async fn main() -> Result<(), Box<dyn Error>> {
     }
     let listener = tokio::net::TcpListener::bind((host, port)).await?;
     tracing::info!(address = %listener.local_addr()?, "Onecable local demo");
-    axum::serve(listener, onecable::server::app()).await?;
+    let read_buffer_size = std::env::var("ONECABLE_READ_BUFFER_BYTES")
+        .ok()
+        .filter(|value| !value.is_empty())
+        .map(|value| value.parse::<usize>())
+        .transpose()?;
+    if let Some(size) = read_buffer_size {
+        if !(1024..=131072).contains(&size) {
+            return Err("ONECABLE_READ_BUFFER_BYTES must be 1024..131072".into());
+        }
+    }
+    tracing::info!(?read_buffer_size, "WebSocket read buffer override");
+    axum::serve(listener, onecable::server::app_with_read_buffer(read_buffer_size)).await?;
     Ok(())
 }

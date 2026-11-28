@@ -32,16 +32,21 @@ struct Event {
 #[derive(Clone)]
 struct AppState {
     events: broadcast::Sender<Event>,
+    read_buffer_size: Option<usize>,
 }
 
 pub fn app() -> Router {
+    app_with_read_buffer(None)
+}
+
+pub fn app_with_read_buffer(read_buffer_size: Option<usize>) -> Router {
     let (events, _) = broadcast::channel(256);
     Router::new()
         .route("/healthz", get(|| async { "ok" }))
         .route("/cable", get(upgrade))
         .route("/_broadcast", post(publish))
         .route("/playground", get(|| async { Html(include_str!("../assets/playground.html")) }))
-        .with_state(AppState { events })
+        .with_state(AppState { events, read_buffer_size })
 }
 
 fn allowed_origin(headers: &HeaderMap) -> bool {
@@ -80,6 +85,10 @@ async fn upgrade(
         return StatusCode::BAD_REQUEST.into_response();
     }
 
+    let ws = match state.read_buffer_size {
+        Some(size) => ws.read_buffer_size(size),
+        None => ws,
+    };
     ws.protocols([protocol::SUBPROTOCOL])
         .max_message_size(MAX_FRAME_BYTES)
         .max_frame_size(MAX_FRAME_BYTES)

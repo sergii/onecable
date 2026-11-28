@@ -1,0 +1,197 @@
+#!/usr/bin/env python3
+"""Linux-only, direct Docker network benchmark with sampled cgroup/process metrics."""
+import argparse
+import json
+import os
+import pathlib
+import platform
+import statistics
+import subprocess
+import threading
+import time
+import urllib.request
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+OUT = ROOT / "benchmark-results"
+os.chdir(ROOT)
+
+def cmd(*args, env=None):
+    return subprocess.check_output(args, text=True, env=env).strip()
+
+def compose(*args, env=None):
+    return cmd("docker", "compose", *args, env=env)
+
+def read_number(path):
+    try:
+        return int(path.read_text().strip())
+    except (OSError, ValueError):
+        return None
+
+def read_pairs(path):
+    try:
+        return {key: int(value) for key, value in
+                (line.split() for line in path.read_text().splitlines())}
+    except (OSError, ValueError):
+        return {}
+
+def inspect(service):
+    cid = compose("ps", "-q", service)
+    return json.loads(cmd("docker", "inspect", cid))[0]
+
+def wait_health(service, info):
+    address = next(iter(info["NetworkSettings"]["Networks"].values()))["IPAddress"]
+    route = "healthz" if service == "onecable" else "health"
+    url = f"http://{address}:8080/{route}"
+    for _ in range(60):
+        try:
+            with urllib.request.urlopen(url, timeout=1) as response:
+                if response.status == 200:
+                    return
+        except OSError:
+            time.sleep(1)
+    raise RuntimeError("Health timeout: " + service)
+
+def cgroup_for(pid):
+    try:
+        for line in pathlib.Path(f"/proc/{pid}/cgroup").read_text().splitlines():
+            if line.startswith("0::"):
+                return pathlib.Path("/sys/fs/cgroup") / line[3:].lstrip("/")
+    except OSError:
+        pass
+    return None
+
+def sample(pid, cg, phase):
+    rss = None
+    try:
+        for line in pathlib.Path(f"/proc/{pid}/status").read_text().splitlines():
+            if line.startswith("VmRSS:"):
+                rss = int(line.split()[1]) * 1024
+    except OSError:
+        pass
+    memory = read_pairs(cg / "memory.stat") if cg else {}
+    cpu = read_pairs(cg / "cpu.stat") if cg else {}
+    return {
+        "phase": phase, "time": time.monotonic(), "rss_bytes": rss,
+        "cgroup_bytes": read_number(cg / "memory.current") if cg else None,
+        "anon_bytes": memory.get("anon"), "file_bytes": memory.get("file"),
+        "socket_bytes": memory.get("sock"), "cpu_usec": cpu.get("usage_usec"),
+    }
+
+def median_metric(samples, phase, key):
+    values = [s[key] for s in samples if s["phase"] == phase and s[key] is not None]
+    return statistics.median(values) if values else None
+
+def trial(variant, service, engine, count, repeat, buffer_size, hold):
+    env = os.environ.copy()
+    env["ONECABLE_READ_BUFFER_BYTES"] = buffer_size
+    print(f"TRIAL {variant} n={count} repeat={repeat}", flush=True)
+    compose("up", "-d", "--no-deps", "--force-recreate", service, env=env)
+    info = inspect(service)
+    wait_health(service, info)
+    pid = info["State"]["Pid"]
+    cg = cgroup_for(pid)
+    samples = []
+    for _ in range(3):
+        samples.append(sample(pid, cg, "idle"))
+        time.sleep(.5)
+    proc = subprocess.Popen(
+        ["docker", "compose", "run", "--rm", "--no-deps", "runner",
+         str(count), str(hold), engine],
+        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=env)
+    state = {"phase": "connect", "result": None}
+    lock = threading.Lock()
+    def consume():
+        for line in proc.stdout:
+            line = line.strip()
+            print(line, flush=True)
+            with lock:
+                if "Holding active subscriptions" in line:
+                    state["phase"] = "hold"
+                elif "Fan-out and room isolation passed" in line:
+                    state["phase"] = "finish"
+                if line.startswith("{"):
+                    try:
+                        result = json.loads(line)
+                        if result.get("engine") == engine:
+                            state["result"] = result
+                    except ValueError:
+                        pass
+    thread = threading.Thread(target=consume, daemon=True)
+    thread.start()
+    started = time.monotonic()
+    while proc.poll() is None:
+        with lock:
+            phase = state["phase"]
+        samples.append(sample(pid, cg, phase))
+        if time.monotonic() - started > 120:
+            proc.kill()
+            break
+        time.sleep(.25)
+    proc.wait()
+    thread.join(timeout=5)
+    for _ in range(6):
+        samples.append(sample(pid, cg, "post"))
+        time.sleep(.5)
+    # The hold marker precedes publication by hold seconds; trim its last second.
+    held = [s for s in samples if s["phase"] == "hold"]
+    if held:
+        hold_start = held[0]["time"]
+        for s in held:
+            if s["time"] >= hold_start + max(0, hold - 1):
+                s["phase"] = "publish"
+    result = {"variant": variant, "count": count, "repeat": repeat,
+              "image_id": info["Image"], "exit": proc.returncode,
+              "runner": state["result"], "samples": samples}
+    summary = {k: result[k] for k in ("variant", "count", "repeat", "image_id", "exit", "runner")}
+    for key in ("rss_bytes", "cgroup_bytes", "anon_bytes", "socket_bytes"):
+        for phase in ("idle", "hold", "post"):
+            summary[f"{phase}_{key}"] = median_metric(samples, phase, key)
+    for phase in ("idle", "hold", "post"):
+        points = [s for s in samples if s["phase"] == phase and s["cpu_usec"] is not None]
+        summary[f"{phase}_cpu_cores"] = (
+            (points[-1]["cpu_usec"] - points[0]["cpu_usec"]) / 1e6 /
+            (points[-1]["time"] - points[0]["time"]) if len(points) > 1 else None)
+    idle = summary["idle_rss_bytes"]
+    held = summary["hold_rss_bytes"]
+    summary["rss_delta_per_connection_bytes"] = (
+        (held - idle) / (count + 1) if idle is not None and held is not None else None)
+    result["summary"] = summary
+    (OUT / f"{variant}-{count}-{repeat}.json").write_text(json.dumps(result, indent=2))
+    print("BENCH_RESULT " + json.dumps(summary, separators=(",", ":")), flush=True)
+    return summary
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--counts", nargs="+", type=int, default=[10,100,1000])
+    parser.add_argument("--repeats", type=int, default=1)
+    parser.add_argument("--hold", type=int, default=6)
+    args = parser.parse_args()
+    if platform.system() != "Linux" or not pathlib.Path("/sys/fs/cgroup/cgroup.controllers").exists():
+        raise SystemExit("This sampler requires Linux with cgroup v2.")
+    if not 4 <= args.hold <= 60 or args.repeats < 1:
+        parser.error("hold must be 4..60 seconds; repeats must be positive")
+    OUT.mkdir(exist_ok=True)
+    metadata = {"commit": cmd("git", "rev-parse", "HEAD"),
+                "kernel": platform.release(), "arch": platform.machine(),
+                "cpu": cmd("lscpu"), "docker": cmd("docker", "version"),
+                "compose": cmd("docker", "compose", "version")}
+    (OUT / "environment.json").write_text(json.dumps(metadata, indent=2))
+    print("BENCH_ENV " + json.dumps(metadata), flush=True)
+    variants = [("onecable-default", "onecable", "Onecable", ""),
+                ("onecable-4k", "onecable", "Onecable", "4096"),
+                ("anycable-oss", "anycable", "AnyCable", "")]
+    results = []
+    for count in args.counts:
+        for repeat in range(1, args.repeats + 1):
+            for variant in variants[repeat % 3:] + variants[:repeat % 3]:
+                try:
+                    results.append(trial(*variant[:3], count, repeat, variant[3], args.hold))
+                except Exception as exc:
+                    print(f"BENCH_ERROR {variant[0]} {count}: {exc}", flush=True)
+                    results.append({"variant":variant[0],"count":count,"repeat":repeat,"error":str(exc)})
+    (OUT / "summary.json").write_text(json.dumps(results, indent=2))
+    if any(r.get("exit") != 0 or not r.get("runner") for r in results):
+        raise SystemExit(1)
+
+if __name__ == "__main__":
+    main()

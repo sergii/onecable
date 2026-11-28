@@ -18,3 +18,14 @@ Local only: unauthenticated servers, all published ports bound to loopback. Do n
 References: https://docs.anycable.io/quickstart and https://docs.anycable.io/anycable-go/options.
 
 Startup checks require both health endpoints through the gateway. The AnyCable server is internal to the Compose network; CLI tests use internal service DNS. If a host port conflict occurs on 8081 or 8099, inspect existing listeners rather than stopping unrelated containers.
+
+## Linux resource benchmark
+
+Run on a clean Linux host with Docker and cgroup v2:
+
+    docker compose build onecable
+    docker compose pull anycable runner
+    python3 lab/benchmark.py --counts 10 100 1000 --hold 6
+    python3 lab/benchmark.py --counts 1000 --repeats 3 --hold 10
+
+The script recreates each tested container between trials; it compares unmodified Axum defaults, an explicit 4096-byte read buffer, and official AnyCable OSS. The write buffer remains unchanged. It records process RSS, cgroup memory, anonymous/file/socket memory, sampled CPU usage and the existing end-to-end latency metrics. Missing measurements are null. Raw time series and summary JSON are saved under benchmark-results/ (ignored by Git), and CI uploads the artifacts. These short tests are preliminary, not capacity or sustained throughput measurements. Hosted CI hardware varies; compare variants within the same job. The sampler targets direct Docker networking on Linux and is not intended for Docker Desktop on macOS.
