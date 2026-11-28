@@ -590,6 +590,8 @@ jobs:
         run: bundle install
       - name: Resolve Rust dependencies (temporary bootstrap)
         run: cargo check --manifest-path crates/onecable-grpc/Cargo.toml --all-targets
+      - name: Set shared local Turbo fixture key
+        run: echo "REFERENCE_SECRET_KEY_BASE=$(ruby -rsecurerandom -e 'puts SecureRandom.hex(64)')" >> "$GITHUB_ENV"
       - name: Start real Rails RPC server
         run: |
           mkdir -p examples/rails-reference/tmp
@@ -602,6 +604,9 @@ jobs:
           exit 1
       - name: Real Rails broadcast to authenticated WebSockets
         run: cargo test --locked --manifest-path crates/onecable-grpc/Cargo.toml --test rails_broker -- --ignored --test-threads=1
+      - name: Real Turbo signed-stream and broadcast conformance
+        if: success()
+        run: cargo test --locked --manifest-path crates/onecable-grpc/Cargo.toml --test rails_turbo -- --ignored --test-threads=1
       - name: Record fixture evidence
         if: always()
         run: |
