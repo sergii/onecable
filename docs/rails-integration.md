@@ -39,3 +39,5 @@ Distributed history/recovery, presence, SSE, cross-node ordering, custom Ruby DS
 ## Progress
 
 Initial [RPC contract audit](anycable-rpc-audit.md) and transport-independent backend/session model are implemented. Network integration and exact-version compatibility are pending. The demo server remains unchanged.
+
+Added the database-free [Rails reference fixture](../examples/rails-reference/README.md), pinned Rails 7.2.2.1, Ruby 3.3.6, anycable-rails 1.5.5 and anycable 1.5.2. The direct Rust-to-Ruby RPC conformance job is pending. No WebSocket wiring or production compatibility claim yet.

@@ -482,3 +482,61 @@ jobs:
           name: grpc-adapter-lockfile
           path: crates/onecable-grpc/Cargo.lock
           if-no-files-found: warn
+
+  rails-rpc:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      ONECABLE_RAILS_RPC_URL: http://127.0.0.1:50051
+      REFERENCE_EVENTS_PATH: ${{ github.workspace }}/examples/rails-reference/tmp/reference-events.jsonl
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '3.3.6'
+      - name: Install protobuf compiler
+        run: sudo apt-get update && sudo apt-get install -y protobuf-compiler
+      - name: Resolve fixture gems
+        working-directory: examples/rails-reference
+        run: |
+          if [ -f Gemfile.lock ]; then
+            BUNDLE_FROZEN=true bundle install
+          else
+            bundle install
+          fi
+      - name: Start real Rails RPC server
+        run: |
+          mkdir -p examples/rails-reference/tmp
+          examples/rails-reference/bin/rpc > examples/rails-reference/tmp/rpc.log 2>&1 &
+          for attempt in $(seq 1 60); do
+            if (echo > /dev/tcp/127.0.0.1/50051) 2>/dev/null; then exit 0; fi
+            sleep 1
+          done
+          cat examples/rails-reference/tmp/rpc.log
+          exit 1
+      - name: Run Rust adapter against real Rails callbacks
+        run: |
+          if [ ! -f crates/onecable-grpc/Cargo.lock ]; then
+            cargo generate-lockfile --manifest-path crates/onecable-grpc/Cargo.toml
+          fi
+          cargo test --locked --manifest-path crates/onecable-grpc/Cargo.toml --test rails_reference -- --ignored --test-threads=1
+      - name: Record fixture evidence
+        if: always()
+        run: |
+          for path in examples/rails-reference/tmp/rpc.log examples/rails-reference/tmp/reference-events.jsonl; do
+            if [ -f "$path" ]; then cat "$path"; fi
+          done
+          if [ -f examples/rails-reference/Gemfile.lock ]; then
+            echo RAILS_LOCKFILE_BEGIN
+            cat examples/rails-reference/Gemfile.lock
+            echo RAILS_LOCKFILE_END
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: rails-rpc-evidence
+          path: |
+            examples/rails-reference/Gemfile.lock
+            examples/rails-reference/tmp/
+          if-no-files-found: warn

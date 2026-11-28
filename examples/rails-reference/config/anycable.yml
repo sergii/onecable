@@ -1,0 +1,6 @@
+development:
+  broadcast_adapter: http
+  websocket_url: ws://localhost:8080/cable
+test:
+  broadcast_adapter: http
+  websocket_url: ws://localhost:8080/cable
