@@ -69,7 +69,7 @@ jobs:
           BENCH_COUNT: ${{ inputs.count || '50000' }}
         run: |
           case "$BENCH_COUNT" in 50000|100000) ;; *) exit 1 ;; esac
-          sudo prlimit --pid $ --nofile=262144:262144
+          sudo prlimit --pid "$$" --nofile=262144:262144
           ulimit -Sn
           ulimit -Hn
           python3 lab/rails-comparison.py --counts "$BENCH_COUNT" --rounds 20 --hold 6 --repeats 1 --shard-size 5000
