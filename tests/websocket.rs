@@ -14,10 +14,14 @@ async fn start() -> (String, tokio::task::JoinHandle<()>) {
 }
 
 async fn start_with_mode(mode: onecable::routing::RoutingMode) -> (String, tokio::task::JoinHandle<()>) {
+    start_with_delivery(mode, onecable::delivery::DeliveryMode::Individual).await
+}
+
+async fn start_with_delivery(mode: onecable::routing::RoutingMode, delivery: onecable::delivery::DeliveryMode) -> (String, tokio::task::JoinHandle<()>) {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
     let task = tokio::spawn(async move {
-        axum::serve(listener, onecable::server::app_with_config(None, mode)).await.unwrap();
+        axum::serve(listener, onecable::server::app_with_delivery(None, mode, delivery)).await.unwrap();
     });
     (format!("ws://{address}/cable"), task)
 }
@@ -143,4 +147,23 @@ async fn accepts_message_larger_than_default_read_buffer() {
         assert_eq!(receive(&mut b).await, expected);
     }
     task.abort();
+}
+
+#[tokio::test]
+async fn shared_delivery_preserves_distinct_identifiers_and_large_messages() {
+    for mode in [onecable::routing::RoutingMode::Global, onecable::routing::RoutingMode::Indexed] {
+        let (url, task) = start_with_delivery(mode, onecable::delivery::DeliveryMode::Shared).await;
+        let mut a = connect(&url).await;
+        let mut b = connect(&url).await;
+        let first = r#"{"channel":"DemoChannel","room":"shared"}"#;
+        let second = r#"{ "room":"shared", "channel":"DemoChannel" }"#;
+        subscribe(&mut a, first).await;
+        subscribe(&mut b, second).await;
+        let payload = "x".repeat(8192) + " ☃";
+        let data = json!({"action":"speak","text":payload}).to_string();
+        transmit(&mut a, json!({"command":"message","identifier":first,"data":data})).await;
+        assert_eq!(receive(&mut a).await, json!({"identifier":first,"message":{"text":payload}}));
+        assert_eq!(receive(&mut b).await, json!({"identifier":second,"message":{"text":payload}}));
+        task.abort();
+    }
 }

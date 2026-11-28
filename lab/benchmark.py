@@ -81,10 +81,11 @@ def median_metric(samples, phase, key):
     values = [s[key] for s in samples if s["phase"] == phase and s[key] is not None]
     return statistics.median(values) if values else None
 
-def trial(variant, service, engine, count, repeat, buffer_size, hold, routing_mode, room_count):
+def trial(variant, service, engine, count, repeat, buffer_size, hold, routing_mode, room_count, delivery_mode, options):
     env = os.environ.copy()
     env["ONECABLE_READ_BUFFER_BYTES"] = buffer_size
     env["ONECABLE_ROUTING"] = routing_mode
+    env["ONECABLE_DELIVERY"] = delivery_mode
     print(f"TRIAL {variant} n={count} repeat={repeat}", flush=True)
     compose("up", "-d", "--no-deps", "--force-recreate", service, env=env)
     info = inspect(service)
@@ -97,9 +98,9 @@ def trial(variant, service, engine, count, repeat, buffer_size, hold, routing_mo
         time.sleep(.5)
     proc = subprocess.Popen(
         ["docker", "compose", "run", "--rm", "--no-deps", "runner",
-         str(count), str(hold), engine, str(room_count)],
+         str(count), str(hold), engine, str(room_count), json.dumps(options)],
         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=env)
-    state = {"phase": "connect", "result": None}
+    state = {"phase": "connect", "result": None, "publish_start": None, "publish_end": None}
     lock = threading.Lock()
     def consume():
         for line in proc.stdout:
@@ -108,6 +109,12 @@ def trial(variant, service, engine, count, repeat, buffer_size, hold, routing_mo
             with lock:
                 if "Holding active subscriptions" in line:
                     state["phase"] = "hold"
+                elif "BENCH_PUBLISH_START" in line:
+                    state["phase"] = "publish"
+                    state["publish_start"] = sample(pid, cg, "publish_start")
+                elif "BENCH_PUBLISH_END" in line:
+                    state["phase"] = "finish"
+                    state["publish_end"] = sample(pid, cg, "publish_end")
                 elif "Fan-out and room isolation passed" in line:
                     state["phase"] = "finish"
                 if line.startswith("{"):
@@ -156,6 +163,9 @@ def trial(variant, service, engine, count, repeat, buffer_size, hold, routing_mo
     held = summary["hold_rss_bytes"]
     summary["rss_delta_per_connection_bytes"] = (
         (held - idle) / (count + 1) if idle is not None and held is not None else None)
+    start_cpu = (state["publish_start"] or {}).get("cpu_usec")
+    end_cpu = (state["publish_end"] or {}).get("cpu_usec")
+    summary["publish_cpu_usec"] = end_cpu - start_cpu if start_cpu is not None and end_cpu is not None else None
     result["summary"] = summary
     (OUT / f"{variant}-{count}-{repeat}.json").write_text(json.dumps(result, indent=2))
     print("BENCH_RESULT " + json.dumps(summary, separators=(",", ":")), flush=True)
@@ -166,8 +176,11 @@ def main():
     parser.add_argument("--counts", nargs="+", type=int, default=[10,100,1000])
     parser.add_argument("--repeats", type=int, default=1)
     parser.add_argument("--hold", type=int, default=6)
-    parser.add_argument("--suite", choices=["buffer", "routing"], default="buffer")
+    parser.add_argument("--suite", choices=["buffer", "routing", "serialization"], default="buffer")
     parser.add_argument("--rooms", type=int, default=1)
+    parser.add_argument("--rounds", type=int)
+    parser.add_argument("--payload-bytes", type=int, default=0)
+    parser.add_argument("--warmup", action="store_true")
     args = parser.parse_args()
     if platform.system() != "Linux" or not pathlib.Path("/sys/fs/cgroup/cgroup.controllers").exists():
         raise SystemExit("This sampler requires Linux with cgroup v2.")
@@ -187,6 +200,13 @@ def main():
         variants = [("onecable-global", "onecable", "Onecable", "4096"),
                     ("onecable-indexed", "onecable", "Onecable", "4096"),
                     ("anycable-oss", "anycable", "AnyCable", "")]
+    if args.suite == "serialization":
+        variants = [("onecable-individual", "onecable", "Onecable", "4096"),
+                    ("onecable-shared", "onecable", "Onecable", "4096"),
+                    ("anycable-oss", "anycable", "AnyCable", "")]
+    options = {"payloadBytes": args.payload_bytes, "warmup": args.warmup}
+    if args.rounds is not None:
+        options["rounds"] = args.rounds
     if args.rooms < 1 or any(count < args.rooms for count in args.counts):
         parser.error("rooms must be 1..count")
     results = []
@@ -195,7 +215,8 @@ def main():
             for variant in variants[repeat % 3:] + variants[:repeat % 3]:
                 try:
                     results.append(trial(*variant[:3], count, repeat, variant[3], args.hold,
-                                         "indexed" if variant[0] == "onecable-indexed" else "global", args.rooms))
+                                         "indexed" if variant[0] == "onecable-indexed" or args.suite == "serialization" else "global", args.rooms,
+                                         "shared" if variant[0] == "onecable-shared" else "individual", options))
                 except Exception as exc:
                     print(f"BENCH_ERROR {variant[0]} {count}: {exc}", flush=True)
                     results.append({"variant":variant[0],"count":count,"repeat":repeat,"error":str(exc)})

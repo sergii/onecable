@@ -7,11 +7,12 @@ const engines={
 };
 const selected=process.argv[4];
 const roomCount=Number(process.argv[5]||1);
+const options=process.argv[6]?JSON.parse(process.argv[6]):{};
 if(selected && !Object.hasOwn(engines,selected)) throw new Error('Unknown engine: '+selected);
 let failed=false;
 for(const [name,config] of Object.entries(engines)){
   if(selected && selected!==name) continue;
-  try{console.log(JSON.stringify({engine:name,...await run(config,count,msg=>console.error(name+": "+msg),holdSeconds,roomCount)}));}
+  try{console.log(JSON.stringify({engine:name,...await run(config,count,msg=>console.error(name+": "+msg),holdSeconds,roomCount,options)}));}
   catch(error){failed=true;console.error(name+": "+error.message);}
 }
 process.exitCode=failed?1:0;

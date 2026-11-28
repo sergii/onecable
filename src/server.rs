@@ -5,7 +5,7 @@ use std::{
 
 use axum::{
     extract::{
-        ws::{Message, WebSocket, WebSocketUpgrade},
+        ws::{Message, Utf8Bytes, WebSocket, WebSocketUpgrade},
         State,
     },
     http::{header, HeaderMap, StatusCode},
@@ -16,7 +16,7 @@ use axum::{
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use crate::{protocol::{self, Command}, routing::{Bus, Event, ReceiveError, RoutingMode}};
+use crate::{delivery::{DeliveryMode, Payload}, protocol::{self, Command}, routing::{Bus, Event, ReceiveError, RoutingMode}};
 
 pub const DEFAULT_READ_BUFFER_BYTES: usize = 4 * 1024;
 const MAX_SUBSCRIPTIONS: usize = 64;
@@ -27,6 +27,7 @@ const SEND_TIMEOUT: Duration = Duration::from_secs(5);
 struct AppState {
     events: Bus,
     read_buffer_size: Option<usize>,
+    delivery_mode: DeliveryMode,
 }
 
 pub fn app() -> Router {
@@ -38,13 +39,17 @@ pub fn app_with_read_buffer(read_buffer_size: Option<usize>) -> Router {
 }
 
 pub fn app_with_config(read_buffer_size: Option<usize>, routing_mode: RoutingMode) -> Router {
+    app_with_delivery(read_buffer_size, routing_mode, DeliveryMode::Individual)
+}
+
+pub fn app_with_delivery(read_buffer_size: Option<usize>, routing_mode: RoutingMode, delivery_mode: DeliveryMode) -> Router {
     let events = Bus::new(routing_mode);
     Router::new()
         .route("/healthz", get(|| async { "ok" }))
         .route("/cable", get(upgrade))
         .route("/_broadcast", post(publish))
         .route("/playground", get(|| async { Html(include_str!("../assets/playground.html")) }))
-        .with_state(AppState { events, read_buffer_size })
+        .with_state(AppState { events, read_buffer_size, delivery_mode })
 }
 
 fn allowed_origin(headers: &HeaderMap) -> bool {
@@ -91,10 +96,14 @@ async fn upgrade(
 }
 
 async fn send(socket: &mut WebSocket, value: Value) -> bool {
+    send_encoded(socket, value.to_string().into()).await
+}
+
+async fn send_encoded(socket: &mut WebSocket, frame: Utf8Bytes) -> bool {
     matches!(
         tokio::time::timeout(
             SEND_TIMEOUT,
-            socket.send(Message::Text(value.to_string().into()))
+            socket.send(Message::Text(frame))
         )
         .await,
         Ok(Ok(()))
@@ -156,7 +165,7 @@ async fn connection(mut socket: WebSocket, state: AppState) {
                                     if protocol::demo_room(&identifier).is_some() && payload.get("action").and_then(Value::as_str) == Some("speak") {
                                         let _ = state.events.publish(Event {
                                             room: room.clone(),
-                                            payload: json!({"text": payload.get("text").cloned().unwrap_or(Value::Null)}),
+                                            payload: Payload::new(json!({"text": payload.get("text").cloned().unwrap_or(Value::Null)}), state.delivery_mode),
                                         });
                                     }
                                 }
@@ -172,7 +181,7 @@ async fn connection(mut socket: WebSocket, state: AppState) {
                     Ok(event) => {
                         for (identifier, room) in &subscriptions {
                             if room == &event.room
-                                && !send(&mut socket, protocol::delivery(identifier, &event.payload)).await
+                                && !send_encoded(&mut socket, event.payload.encode(identifier)).await
                             {
                                 return;
                             }
@@ -205,6 +214,6 @@ async fn publish(
     let Ok(payload) = serde_json::from_str::<Value>(&publication.data) else {
         return StatusCode::BAD_REQUEST;
     };
-    let _ = state.events.publish(Event { room: publication.stream, payload });
+    let _ = state.events.publish(Event { room: publication.stream, payload: Payload::new(payload, state.delivery_mode) });
     StatusCode::CREATED
 }

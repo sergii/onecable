@@ -3,7 +3,7 @@ use std::{
     sync::{atomic::{AtomicU64, Ordering}, Arc, Mutex},
 };
 
-use serde_json::Value;
+use crate::delivery::Payload;
 use tokio::sync::{broadcast, mpsc, Notify};
 
 const QUEUE_CAPACITY: usize = 256;
@@ -11,7 +11,7 @@ const QUEUE_CAPACITY: usize = 256;
 #[derive(Clone, Debug)]
 pub(crate) struct Event {
     pub room: String,
-    pub payload: Value,
+    pub payload: Payload,
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -168,7 +168,7 @@ mod tests {
     use tokio::time::{timeout, Duration};
 
     fn event(room: &str) -> Event {
-        Event { room: room.to_owned(), payload: json!({"text":"hello"}) }
+        Event { room: room.to_owned(), payload: Payload::new(json!({"text":"hello"}), crate::delivery::DeliveryMode::Individual) }
     }
 
     #[tokio::test]

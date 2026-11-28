@@ -31,6 +31,12 @@ async fn main() -> Result<(), Box<dyn Error>> {
         _ => return Err("ONECABLE_ROUTING must be global or indexed".into()),
     };
     tracing::info!(?routing_mode, "Routing mode configured");
-    axum::serve(listener, onecable::server::app_with_config(read_buffer_size, routing_mode)).await?;
+    let delivery_mode = match std::env::var("ONECABLE_DELIVERY").as_deref() {
+        Ok("shared") => onecable::delivery::DeliveryMode::Shared,
+        Ok("individual") | Err(std::env::VarError::NotPresent) => onecable::delivery::DeliveryMode::Individual,
+        _ => return Err("ONECABLE_DELIVERY must be individual or shared".into()),
+    };
+    tracing::info!(?delivery_mode, "Delivery mode configured");
+    axum::serve(listener, onecable::server::app_with_delivery(read_buffer_size, routing_mode, delivery_mode)).await?;
     Ok(())
 }
