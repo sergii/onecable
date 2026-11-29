@@ -17,6 +17,7 @@ use crate::{
 const RPC_TIMEOUT: Duration = Duration::from_secs(5);
 const SEND_TIMEOUT: Duration = Duration::from_secs(5);
 const MAX_FRAME: usize = 16 * 1024;
+const DEFAULT_CONNECTION_LIMIT: usize = 100_000;
 
 #[derive(Clone)]
 pub struct AuthConfig {
@@ -33,11 +34,12 @@ pub enum DisconnectReason {
     SendBatchTimeout,
     SocketSendError,
     RoutingClosed,
+    AdmissionRejected,
 }
 
 #[derive(Default)]
 struct Diagnostics {
-    counts: [AtomicU64; 5],
+    counts: [AtomicU64; 6],
 }
 
 impl Diagnostics {
@@ -53,6 +55,7 @@ struct AppState {
     events: Bus,
     config: AuthConfig,
     diagnostics: Arc<Diagnostics>,
+    admission: Arc<tokio::sync::Semaphore>,
 }
 
 // Trusted in-process producer only; no HTTP publish endpoint is exposed.
@@ -88,13 +91,18 @@ pub async fn serve(listener: tokio::net::TcpListener, backend: Arc<dyn Backend>,
 }
 
 pub fn app(backend: Arc<dyn Backend>, config: AuthConfig) -> (Router, Publisher) {
+    app_with_connection_limit(backend, config, DEFAULT_CONNECTION_LIMIT)
+}
+
+pub fn app_with_connection_limit(backend: Arc<dyn Backend>, config: AuthConfig, limit: usize) -> (Router, Publisher) {
+    let admission = Arc::new(tokio::sync::Semaphore::new(limit));
     let events = Bus::new(RoutingMode::Indexed);
     let diagnostics = Arc::new(Diagnostics::default());
     let publisher = Publisher { events: events.clone(), diagnostics: diagnostics.clone() };
     let router = Router::new()
         .route("/healthz", get(|| async { "ok" }))
         .route("/cable", get(upgrade))
-        .with_state(AppState { backend, events, config, diagnostics });
+        .with_state(AppState { backend, events, config, diagnostics, admission });
     (router, publisher)
 }
 
@@ -125,10 +133,17 @@ async fn upgrade(AxumState(state): AxumState<AppState>, headers: HeaderMap, ws: 
         .is_some_and(|v| v.split(',').any(|p| p.trim() == protocol::SUBPROTOCOL));
     if !supported { return StatusCode::BAD_REQUEST.into_response(); }
     let Some(headers) = forward_headers(&headers) else { return StatusCode::BAD_REQUEST.into_response(); };
+    let Ok(permit) = state.admission.clone().try_acquire_owned() else {
+        state.diagnostics.record(DisconnectReason::AdmissionRejected);
+        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+    };
     ws.protocols([protocol::SUBPROTOCOL])
         .read_buffer_size(crate::server::DEFAULT_READ_BUFFER_BYTES)
         .max_message_size(MAX_FRAME).max_frame_size(MAX_FRAME)
-        .on_upgrade(move |socket| connection(socket, state, headers))
+        .on_upgrade(move |socket| async move {
+            let _permit = permit;
+            connection(socket, state, headers).await;
+        })
 }
 
 async fn send_message(diagnostics: &Diagnostics, socket: &mut WebSocket, message: Message) -> bool {
