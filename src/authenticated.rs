@@ -53,6 +53,7 @@ impl Diagnostics {
 
 #[derive(Clone)]
 struct AppState {
+    limits: crate::config::ResourceLimits,
     backend: Arc<dyn Backend>,
     events: Bus,
     config: AuthConfig,
@@ -100,7 +101,6 @@ pub fn app(backend: Arc<dyn Backend>, config: AuthConfig) -> (Router, Publisher)
 }
 
 /// Validate resource configuration before constructing the authenticated router.
-/// Session limits will be wired separately.
 pub fn app_with_resources(
     backend: Arc<dyn Backend>,
     config: AuthConfig,
@@ -127,7 +127,7 @@ fn build_app(backend: Arc<dyn Backend>, config: AuthConfig, limits: crate::confi
     let router = Router::new()
         .route("/healthz", get(|| async { "ok" }))
         .route("/cable", get(upgrade))
-        .with_state(AppState { backend, events, config, diagnostics, admission, pending_auth });
+        .with_state(AppState { backend, events, config, diagnostics, admission, pending_auth, limits });
     (router, publisher)
 }
 
@@ -213,7 +213,7 @@ fn valid_rejection(frames: &[String], identifier: &str) -> bool {
 }
 
 async fn connection(mut socket: WebSocket, state: AppState, headers: State, auth_permit: tokio::sync::OwnedSemaphorePermit) {
-    let mut session = Session::default();
+    let mut session = Session::with_resources(state.limits);
     let url = state.config.cable_url.clone();
     let request = ConnectRequest { environment: Environment {
         url: url.clone(), headers: headers.clone(), connection_state: State::new(), subscription_state: State::new(),
