@@ -8,12 +8,14 @@ type Client = WebSocketStream<MaybeTlsStream<tokio::net::TcpStream>>;
 #[derive(Default)]
 struct Fake {
     disconnects: AtomicUsize,
+    connects: AtomicUsize,
     stalled: tokio::sync::Notify,
     release: tokio::sync::Notify,
 }
 impl Backend for Fake {
     fn connect(&self, req: ConnectRequest) -> BackendFuture<'_, ConnectResponse> {
         Box::pin(async move {
+            self.connects.fetch_add(1, Ordering::SeqCst);
             let allowed = req.environment.headers.get("x-reference-token").is_some_and(|v| v == "alice");
             Ok(ConnectResponse {
                 status: if allowed { Status::Success } else { Status::Rejected },
@@ -55,10 +57,13 @@ impl Backend for Fake {
     }
 }
 async fn start() -> (String, authenticated::Publisher, Arc<Fake>, tokio::task::JoinHandle<()>) {
+    start_with_limit(100_000).await
+}
+async fn start_with_limit(limit: usize) -> (String, authenticated::Publisher, Arc<Fake>, tokio::task::JoinHandle<()>) {
     let backend = Arc::new(Fake::default());
-    let (app, publisher) = authenticated::app(backend.clone(), AuthConfig {
+    let (app, publisher) = authenticated::app_with_connection_limit(backend.clone(), AuthConfig {
         cable_url:"http://localhost/cable".into(), allowed_origin:"http://localhost".into(), allow_missing_origin:false,
-    });
+    }, limit);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("ws://{}/cable", listener.local_addr().unwrap());
     let task = tokio::spawn(async move { axum::serve(listener, app).await.unwrap(); });
@@ -205,5 +210,64 @@ async fn nonreading_socket_isolated_under_sustained_publication() {
     eprintln!("F01 nonreading socket: publications={sent} healthy_deliveries={healthy_deliveries} elapsed_ms={}", started.elapsed().as_millis());
     drop(slow);
     healthy.close(None).await.unwrap();
+    task.abort();
+}
+
+#[tokio::test]
+async fn admission_rejects_before_rpc_and_recovers_after_close() {
+    let (url, publisher, backend, task) = start_with_limit(1).await;
+    let mut first = connect(&url, "alice", "http://localhost").await.unwrap();
+    assert_eq!(recv(&mut first).await["type"], "welcome");
+    let rejected = connect(&url, "alice", "http://localhost").await;
+    assert!(matches!(rejected, Err(tokio_tungstenite::tungstenite::Error::Http(response)) if response.status().as_u16() == 503));
+    assert_eq!(backend.connects.load(Ordering::SeqCst), 1);
+    assert_eq!(publisher.failure_count(DisconnectReason::AdmissionRejected), 1);
+    first.close(None).await.unwrap();
+    let mut next = tokio::time::timeout(Duration::from_secs(2), async {
+        loop {
+            if let Ok(client) = connect(&url, "alice", "http://localhost").await { break client; }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    }).await.unwrap();
+    assert_eq!(recv(&mut next).await["type"], "welcome");
+    assert_eq!(backend.connects.load(Ordering::SeqCst), 2);
+    next.close(None).await.unwrap();
+    task.abort();
+}
+
+#[tokio::test]
+async fn admission_recovers_after_rejected_authentication() {
+    let (url, _, backend, task) = start_with_limit(1).await;
+    let mut rejected = connect(&url, "invalid", "http://localhost").await.unwrap();
+    assert_eq!(recv(&mut rejected).await["reason"], "unauthorized");
+    let mut next = tokio::time::timeout(Duration::from_secs(2), async {
+        loop {
+            if let Ok(client) = connect(&url, "alice", "http://localhost").await { break client; }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    }).await.unwrap();
+    assert_eq!(recv(&mut next).await["type"], "welcome");
+    assert_eq!(backend.connects.load(Ordering::SeqCst), 2);
+    next.close(None).await.unwrap();
+    task.abort();
+}
+
+#[tokio::test]
+async fn concurrent_admission_never_exceeds_limit() {
+    let (url, publisher, backend, task) = start_with_limit(2).await;
+    let results = futures_util::future::join_all((0..8).map(|_| connect(&url, "alice", "http://localhost"))).await;
+    let mut admitted = Vec::new();
+    for result in results {
+        match result {
+            Ok(client) => admitted.push(client),
+            Err(tokio_tungstenite::tungstenite::Error::Http(response)) => assert_eq!(response.status().as_u16(), 503),
+            Err(error) => panic!("unexpected connection error: {error}"),
+        }
+    }
+    assert_eq!(admitted.len(), 2);
+    for client in &mut admitted { assert_eq!(recv(client).await["type"], "welcome"); }
+    assert_eq!(backend.connects.load(Ordering::SeqCst), 2);
+    assert_eq!(publisher.failure_count(DisconnectReason::AdmissionRejected), 6);
+    drop(admitted);
     task.abort();
 }
