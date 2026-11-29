@@ -96,8 +96,22 @@ async fn upgrade(AxumState(state): AxumState<AppState>, headers: HeaderMap, ws: 
         .on_upgrade(move |socket| connection(socket, state, headers))
 }
 
+async fn send_message(socket: &mut WebSocket, message: Message) -> bool {
+    match tokio::time::timeout(SEND_TIMEOUT, socket.send(message)).await {
+        Ok(Ok(())) => true,
+        Ok(Err(_)) => {
+            tracing::debug!(reason = "socket_send_error", "authenticated session send failed");
+            false
+        }
+        Err(_) => {
+            tracing::warn!(reason = "send_timeout", "authenticated session send failed");
+            false
+        }
+    }
+}
+
 async fn send(socket: &mut WebSocket, frame: String) -> bool {
-    matches!(tokio::time::timeout(SEND_TIMEOUT, socket.send(Message::Text(frame.into()))).await, Ok(Ok(())))
+    send_message(socket, Message::Text(frame.into())).await
 }
 
 async fn send_frames(socket: &mut WebSocket, frames: Vec<String>) -> bool {
@@ -213,11 +227,17 @@ async fn run_session(socket: &mut WebSocket, state: &AppState, session: &mut Ses
             }
             event = events.recv() => {
                 let Ok(event) = event else {
+                    let reason = match event {
+                        Err(crate::routing::ReceiveError::Lagged) => "queue_overflow",
+                        Err(crate::routing::ReceiveError::Closed) => "routing_closed",
+                        Ok(_) => unreachable!(),
+                    };
+                    tracing::warn!(reason = reason, "authenticated session routing failed");
                     let _ = send(socket, protocol::disconnect("server_restart").to_string()).await;
                     return;
                 };
                 for identifier in session.identifiers_for_stream(&event.room) {
-                    if !matches!(tokio::time::timeout(SEND_TIMEOUT, socket.send(Message::Text(event.payload.encode(identifier)))).await, Ok(Ok(()))) {
+                    if !send_message(socket, Message::Text(event.payload.encode(identifier))).await {
                         return;
                     }
                 }
