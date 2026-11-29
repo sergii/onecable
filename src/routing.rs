@@ -583,4 +583,40 @@ mod tests {
         bus.publish(event("b"));
         assert_eq!(other.recv().await.unwrap().room, "b");
     }
+    #[tokio::test]
+    async fn byte_budget_isolates_slow_queue_and_releases_reservations() {
+        for mode in [RoutingMode::Indexed, RoutingMode::IndexedLowMemory] {
+            let bus = Bus::new(mode);
+            let mut slow = bus.connect();
+            let mut healthy = bus.connect();
+            slow.subscribe("a");
+            healthy.subscribe("a");
+            let bytes = match &slow {
+                Receiver::Indexed(inner) => inner.queue.as_ref().unwrap().0.bytes.clone(),
+                _ => unreachable!(),
+            };
+            let large = || Event {
+                room: "a".into(),
+                payload: Payload::new(json!("x".repeat(QUEUE_BYTE_CAPACITY / 2)), crate::delivery::DeliveryMode::Shared),
+            };
+            bus.publish(large());
+            healthy.recv().await.unwrap();
+            bus.publish(large());
+            healthy.recv().await.unwrap();
+            assert_eq!(bus.queue_metrics().unwrap().byte_full, 1);
+            assert_eq!(bus.queue_metrics().unwrap().full, 0);
+            assert!(matches!(slow.recv().await, Err(ReceiveError::Lagged)));
+            drop(slow);
+            assert_eq!(bytes.available_permits(), QUEUE_BYTE_CAPACITY);
+            let healthy_bytes = match &healthy {
+                Receiver::Indexed(inner) => inner.queue.as_ref().unwrap().0.bytes.clone(),
+                _ => unreachable!(),
+            };
+            assert_eq!(healthy_bytes.available_permits(), QUEUE_BYTE_CAPACITY);
+            assert_eq!(bus.publish(event("a")), 1);
+            healthy.recv().await.unwrap();
+            assert_eq!(healthy_bytes.available_permits(), QUEUE_BYTE_CAPACITY);
+        }
+    }
+
 }
