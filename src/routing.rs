@@ -54,6 +54,8 @@ pub(crate) struct Index {
     next_id: AtomicU64,
     metrics: QueueMetrics,
     global_bytes: Arc<tokio::sync::Semaphore>,
+    queue_capacity: usize,
+    queue_bytes: usize,
     rooms: Mutex<HashMap<String, HashMap<u64, Subscriber>>>,
 }
 
@@ -61,7 +63,7 @@ impl Default for Index {
     fn default() -> Self {
         Self { compact: false, lazy: false, small_registry: false,
             next_id: AtomicU64::new(0), metrics: QueueMetrics::default(),
-            global_bytes: global_budget(), rooms: Mutex::new(HashMap::new()) }
+            global_bytes: global_budget(), queue_capacity: QUEUE_CAPACITY, queue_bytes: QUEUE_BYTE_CAPACITY, rooms: Mutex::new(HashMap::new()) }
     }
 }
 
@@ -218,10 +220,10 @@ impl QueueSender {
         let (result, depth) = match self {
             Self::Owned(sender) => (sender.try_send(Queued { event: event.clone(), _reservation: reservation }).map_err(|err| match err {
                 TrySendError::Full(_) => true, TrySendError::Closed(_) => false,
-            }), QUEUE_CAPACITY - sender.capacity()),
+            }), sender.max_capacity() - sender.capacity()),
             Self::Shared(sender) => (sender.try_send(Queued { event: Arc::clone(shared.expect("compact event")), _reservation: reservation }).map_err(|err| match err {
                 TrySendError::Full(_) => true, TrySendError::Closed(_) => false,
-            }), QUEUE_CAPACITY - sender.capacity()),
+            }), sender.max_capacity() - sender.capacity()),
         };
         match result {
             Ok(()) => {
@@ -231,7 +233,7 @@ impl QueueSender {
             }
             Err(true) => {
                 metrics.full.fetch_add(1, Ordering::Relaxed);
-                metrics.high_watermark.fetch_max(QUEUE_CAPACITY as u64, Ordering::Relaxed);
+                metrics.high_watermark.fetch_max(depth as u64, Ordering::Relaxed);
                 true
             }
             Err(false) => {
@@ -283,17 +285,24 @@ impl Bus {
             global_byte_full: m.global_byte_full.load(Ordering::Relaxed),
             closed: m.closed.load(Ordering::Relaxed),
             high_watermark: m.high_watermark.load(Ordering::Relaxed),
-            capacity: QUEUE_CAPACITY,
+            capacity: index.queue_capacity,
         })
     }
 
     pub fn new(mode: RoutingMode) -> Self {
+        Self::with_resources(mode, crate::config::ResourceLimits::default())
+    }
+
+    pub(crate) fn with_resources(mode: RoutingMode, limits: crate::config::ResourceLimits) -> Self {
         match mode {
-            RoutingMode::Global => Self::Global(broadcast::channel(QUEUE_CAPACITY).0),
+            RoutingMode::Global => Self::Global(broadcast::channel(limits.queue_max_events).0),
             RoutingMode::Indexed | RoutingMode::IndexedCompact | RoutingMode::IndexedLazy | RoutingMode::IndexedSmallRegistry | RoutingMode::IndexedLowMemory => Self::Indexed(Arc::new(Index {
                 compact: mode.compact_queues(),
                 lazy: mode.lazy_queues(),
                 small_registry: mode.small_registry(),
+                queue_capacity: limits.queue_max_events,
+                queue_bytes: limits.queue_max_bytes,
+                global_bytes: Arc::new(tokio::sync::Semaphore::new(limits.global_queue_max_bytes)),
                 ..Index::default()
             })),
         }
@@ -303,7 +312,7 @@ impl Bus {
         match self {
             Self::Global(sender) => Receiver::Global(sender.subscribe()),
             Self::Indexed(index) => {
-                let queue = (!index.lazy).then(|| new_queue(index.compact));
+                let queue = (!index.lazy).then(|| new_queue(index.compact, index.queue_capacity, index.queue_bytes));
                 Receiver::Indexed(IndexedReceiver {
                     index: index.clone(),
                     id: index.next_id.fetch_add(1, Ordering::Relaxed),
@@ -359,22 +368,24 @@ impl Bus {
     }
 }
 
-fn new_queue(compact: bool) -> (Subscriber, QueueReceiver) {
+fn new_queue(compact: bool, capacity: usize, bytes: usize) -> (Subscriber, QueueReceiver) {
     let (sender, receiver) = if compact {
-        let (sender, receiver) = mpsc::channel(QUEUE_CAPACITY);
+        let (sender, receiver) = mpsc::channel(capacity);
         (QueueSender::Shared(sender), QueueReceiver::Shared(receiver))
     } else {
-        let (sender, receiver) = mpsc::channel(QUEUE_CAPACITY);
+        let (sender, receiver) = mpsc::channel(capacity);
         (QueueSender::Owned(sender), QueueReceiver::Owned(receiver))
     };
-    (Subscriber { sender, lagged: Arc::new(Notify::new()), global_overloaded: Arc::new(Notify::new()), bytes: Arc::new(tokio::sync::Semaphore::new(QUEUE_BYTE_CAPACITY)) }, receiver)
+    (Subscriber { sender, lagged: Arc::new(Notify::new()), global_overloaded: Arc::new(Notify::new()), bytes: Arc::new(tokio::sync::Semaphore::new(bytes)) }, receiver)
 }
 
 impl Receiver {
     pub fn subscribe(&mut self, room: &str) {
         if let Self::Indexed(inner) = self {
             let compact = inner.index.compact;
-            let (subscriber, _) = inner.queue.get_or_insert_with(|| new_queue(compact));
+            let capacity = inner.index.queue_capacity;
+            let bytes = inner.index.queue_bytes;
+            let (subscriber, _) = inner.queue.get_or_insert_with(|| new_queue(compact, capacity, bytes));
             if inner.rooms.add(room) {
                 inner.index.rooms.lock().expect("routing lock poisoned")
                     .entry(room.to_owned()).or_default()
