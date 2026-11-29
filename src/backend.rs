@@ -84,6 +84,9 @@ const MAX_STREAMS_PER_SUBSCRIPTION: usize = 64;
 const MAX_STRING_BYTES: usize = 16 * 1024;
 const MAX_STATE_BYTES: usize = 64 * 1024;
 const MAX_TRANSMISSIONS: usize = 64;
+// Logical retained bytes, not allocator RSS or transient RPC allocations.
+const MAX_SESSION_BYTES: usize = 1024 * 1024;
+const MAX_SESSION_STREAMS: usize = 256;
 
 #[derive(Default)]
 struct Subscription {
@@ -116,6 +119,10 @@ pub struct Session {
     identifiers: Option<String>,
     state: State,
     subscriptions: BTreeMap<String, Subscription>,
+}
+
+fn state_bytes(state: &State) -> usize {
+    state.iter().map(|(k, v)| k.len() + v.len()).sum()
 }
 
 fn bounded_state(state: &State) -> bool {
@@ -211,6 +218,23 @@ impl Session {
         for stream in response.stopped_streams { next.remove(&stream); }
         if request.kind != CommandKind::Unsubscribe { next.extend(response.streams); }
         if next.len() > MAX_STREAMS_PER_SUBSCRIPTION || !bounded_state(&state) || !bounded_state(&connection_state) {
+            return Err(SessionError::LimitExceeded);
+        }
+        // Validate the prospective aggregate before committing any state or routing delta.
+        let mut bytes = request.connection_identifiers.len() + state_bytes(&connection_state);
+        let mut streams = 0;
+        for (id, subscription) in &self.subscriptions {
+            if id == &request.identifier { continue; }
+            bytes += id.len() + state_bytes(&subscription.state)
+                + subscription.streams.iter().map(String::len).sum::<usize>();
+            streams += subscription.streams.len();
+        }
+        if request.kind != CommandKind::Unsubscribe {
+            bytes += request.identifier.len() + state_bytes(&state)
+                + next.iter().map(String::len).sum::<usize>();
+            streams += next.len();
+        }
+        if bytes > MAX_SESSION_BYTES || streams > MAX_SESSION_STREAMS {
             return Err(SessionError::LimitExceeded);
         }
         let delta = MembershipDelta {
