@@ -1,6 +1,6 @@
 use std::{sync::{Arc, atomic::{AtomicUsize, Ordering}}, time::Duration};
 use futures_util::{SinkExt, StreamExt};
-use onecable::{authenticated::{self, AuthConfig}, backend::*};
+use onecable::{authenticated::{self, AuthConfig, DisconnectReason}, backend::*};
 use serde_json::{json, Value};
 use tokio_tungstenite::{connect_async, tungstenite::{client::IntoClientRequest, Message}, MaybeTlsStream, WebSocketStream};
 type Client = WebSocketStream<MaybeTlsStream<tokio::net::TcpStream>>;
@@ -148,6 +148,9 @@ async fn rpc_stall_queue_overflow_isolates_healthy_session() {
         }
     }).await.unwrap();
     assert_eq!(publisher.publish("isolation:slow".into(), json!({})).unwrap(), 0);
+    assert_eq!(publisher.failure_count(DisconnectReason::QueueOverflow), 1);
+    assert_eq!(publisher.failure_count(DisconnectReason::SendTimeout), 0);
+    assert_eq!(publisher.failure_count(DisconnectReason::SendBatchTimeout), 0);
     assert_eq!(publisher.publish("isolation:healthy".into(), json!({"seq":8})).unwrap(), 1);
     assert_eq!(recv(&mut healthy).await, json!({"identifier":"healthy","message":{"seq":8}}));
     healthy.close(None).await.unwrap();
@@ -194,6 +197,11 @@ async fn nonreading_socket_isolated_under_sustained_publication() {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
     }).await.expect("backend disconnect callback did not complete");
+    let overflow = publisher.failure_count(DisconnectReason::QueueOverflow);
+    let timeout = publisher.failure_count(DisconnectReason::SendTimeout);
+    assert!(overflow + timeout > 0, "expected a backpressure failure");
+    assert_eq!(publisher.failure_count(DisconnectReason::RoutingClosed), 0);
+    eprintln!("F01 failure counters: queue_overflow={overflow} send_timeout={timeout}");
     eprintln!("F01 nonreading socket: publications={sent} healthy_deliveries={healthy_deliveries} elapsed_ms={}", started.elapsed().as_millis());
     drop(slow);
     healthy.close(None).await.unwrap();
