@@ -85,8 +85,6 @@ const MAX_STRING_BYTES: usize = 16 * 1024;
 const MAX_STATE_BYTES: usize = 64 * 1024;
 const MAX_TRANSMISSIONS: usize = 64;
 // Logical retained bytes, not allocator RSS or transient RPC allocations.
-const MAX_SESSION_BYTES: usize = 1024 * 1024;
-const MAX_SESSION_STREAMS: usize = 256;
 
 #[derive(Default)]
 struct Subscription {
@@ -116,6 +114,7 @@ pub struct MembershipDelta {
 // Connection-local state. Callers must serialize operations for each session.
 #[derive(Default)]
 pub struct Session {
+    limits: crate::config::ResourceLimits,
     identifiers: Option<String>,
     state: State,
     subscriptions: BTreeMap<String, Subscription>,
@@ -138,6 +137,10 @@ fn valid_transmissions(frames: &[String]) -> bool {
 }
 
 impl Session {
+    pub(crate) fn with_resources(limits: crate::config::ResourceLimits) -> Self {
+        Self { limits, ..Self::default() }
+    }
+
     pub fn authenticate(&mut self, response: ConnectResponse) -> Result<Vec<String>, SessionError> {
         if self.identifiers.is_some() {
             return Err(SessionError::AlreadyAuthenticated);
@@ -150,6 +153,9 @@ impl Session {
         if response.identifiers.len() > MAX_STRING_BYTES || !bounded_state(&response.connection_state)
             || !valid_transmissions(&response.transmissions) {
             return Err(SessionError::InvalidResponse);
+        }
+        if response.identifiers.len() + state_bytes(&response.connection_state) > self.limits.session_max_bytes {
+            return Err(SessionError::LimitExceeded);
         }
         self.identifiers = Some(response.identifiers);
         self.state = response.connection_state;
@@ -234,7 +240,7 @@ impl Session {
                 + next.iter().map(String::len).sum::<usize>();
             streams += next.len();
         }
-        if bytes > MAX_SESSION_BYTES || streams > MAX_SESSION_STREAMS {
+        if bytes > self.limits.session_max_bytes || streams > self.limits.session_max_streams {
             return Err(SessionError::LimitExceeded);
         }
         let delta = MembershipDelta {
