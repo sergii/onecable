@@ -40,7 +40,18 @@ impl Payload {
 
     pub(crate) fn logical_bytes(&self) -> usize {
         let value = match self { Self::Individual(value) => value, Self::Shared(shared) => &shared.value };
-        value.to_string().len()
+        // Count serialized bytes without allocating a temporary JSON string.
+        struct ByteCounter(usize);
+        impl std::io::Write for ByteCounter {
+            fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+                self.0 = self.0.saturating_add(bytes.len());
+                Ok(bytes.len())
+            }
+            fn flush(&mut self) -> std::io::Result<()> { Ok(()) }
+        }
+        let mut counter = ByteCounter(0);
+        serde_json::to_writer(&mut counter, value).expect("JSON value serialization");
+        counter.0
     }
 
     pub(crate) fn encode(&self, identifier: &str) -> Utf8Bytes {
@@ -68,6 +79,16 @@ impl Payload {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn logical_bytes_matches_serialized_json() {
+        for value in [json!(null), json!("hello \"world\" ☃"), json!({"nested":[1,true,null,"\n"]})] {
+            let expected = value.to_string().len();
+            for mode in [DeliveryMode::Individual, DeliveryMode::Shared] {
+                assert_eq!(Payload::new(value.clone(), mode).logical_bytes(), expected);
+            }
+        }
+    }
 
     #[test]
     fn shares_cache_across_clones_and_preserves_opaque_identifiers() {
