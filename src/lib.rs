@@ -6,3 +6,5 @@ mod subscriptions;
 mod heartbeat;
 pub mod backend;
 pub mod authenticated;
+
+pub mod config;
