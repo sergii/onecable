@@ -37,11 +37,12 @@ pub enum DisconnectReason {
     RoutingClosed,
     AdmissionRejected,
     AuthenticationAdmissionRejected,
+    GlobalQueueOverflow,
 }
 
 #[derive(Default)]
 struct Diagnostics {
-    counts: [AtomicU64; 7],
+    counts: [AtomicU64; 8],
 }
 
 impl Diagnostics {
@@ -296,6 +297,7 @@ async fn run_session(socket: &mut WebSocket, state: &AppState, session: &mut Ses
                 let Ok(event) = event else {
                     let reason = match event {
                         Err(crate::routing::ReceiveError::Lagged) => DisconnectReason::QueueOverflow,
+                        Err(crate::routing::ReceiveError::GlobalOverload) => DisconnectReason::GlobalQueueOverflow,
                         Err(crate::routing::ReceiveError::Closed) => DisconnectReason::RoutingClosed,
                         Ok(_) => unreachable!(),
                     };
