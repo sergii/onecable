@@ -37,7 +37,25 @@ pub(crate) struct Index {
     lazy: bool,
     small_registry: bool,
     next_id: AtomicU64,
+    metrics: QueueMetrics,
     rooms: Mutex<HashMap<String, HashMap<u64, Subscriber>>>,
+}
+
+#[derive(Default)]
+struct QueueMetrics {
+    enqueued: AtomicU64,
+    full: AtomicU64,
+    closed: AtomicU64,
+    high_watermark: AtomicU64,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct QueueMetricsSnapshot {
+    pub enqueued: u64,
+    pub full: u64,
+    pub closed: u64,
+    pub high_watermark: u64,
+    pub capacity: usize,
 }
 
 #[derive(Clone)]
@@ -165,10 +183,31 @@ impl std::ops::Deref for ReceivedEvent {
 
 impl QueueSender {
     // A full queue is a slow-consumer signal, not silent message loss.
-    fn is_full(&self, event: &Event, shared: Option<&Arc<Event>>) -> bool {
-        match self {
-            Self::Owned(sender) => matches!(sender.try_send(event.clone()), Err(mpsc::error::TrySendError::Full(_))),
-            Self::Shared(sender) => matches!(sender.try_send(Arc::clone(shared.expect("compact event"))), Err(mpsc::error::TrySendError::Full(_))),
+    fn is_full(&self, event: &Event, shared: Option<&Arc<Event>>, metrics: &QueueMetrics) -> bool {
+        use mpsc::error::TrySendError;
+        let (result, depth) = match self {
+            Self::Owned(sender) => (sender.try_send(event.clone()).map_err(|err| match err {
+                TrySendError::Full(_) => true, TrySendError::Closed(_) => false,
+            }), QUEUE_CAPACITY - sender.capacity()),
+            Self::Shared(sender) => (sender.try_send(Arc::clone(shared.expect("compact event"))).map_err(|err| match err {
+                TrySendError::Full(_) => true, TrySendError::Closed(_) => false,
+            }), QUEUE_CAPACITY - sender.capacity()),
+        };
+        match result {
+            Ok(()) => {
+                metrics.enqueued.fetch_add(1, Ordering::Relaxed);
+                metrics.high_watermark.fetch_max(depth as u64, Ordering::Relaxed);
+                false
+            }
+            Err(true) => {
+                metrics.full.fetch_add(1, Ordering::Relaxed);
+                metrics.high_watermark.fetch_max(QUEUE_CAPACITY as u64, Ordering::Relaxed);
+                true
+            }
+            Err(false) => {
+                metrics.closed.fetch_add(1, Ordering::Relaxed);
+                false
+            }
         }
     }
 }
@@ -203,6 +242,18 @@ impl RoutingMode {
 }
 
 impl Bus {
+    pub(crate) fn queue_metrics(&self) -> Option<QueueMetricsSnapshot> {
+        let Self::Indexed(index) = self else { return None; };
+        let m = &index.metrics;
+        Some(QueueMetricsSnapshot {
+            enqueued: m.enqueued.load(Ordering::Relaxed),
+            full: m.full.load(Ordering::Relaxed),
+            closed: m.closed.load(Ordering::Relaxed),
+            high_watermark: m.high_watermark.load(Ordering::Relaxed),
+            capacity: QUEUE_CAPACITY,
+        })
+    }
+
     pub fn new(mode: RoutingMode) -> Self {
         match mode {
             RoutingMode::Global => Self::Global(broadcast::channel(QUEUE_CAPACITY).0),
@@ -240,13 +291,13 @@ impl Bus {
                 if index.compact {
                     let shared = Arc::new(event);
                     for subscriber in members.values() {
-                        if subscriber.sender.is_full(&shared, Some(&shared)) {
+                        if subscriber.sender.is_full(&shared, Some(&shared), &index.metrics) {
                             subscriber.lagged.notify_one();
                         }
                     }
                 } else {
                     for subscriber in members.values() {
-                        if subscriber.sender.is_full(&event, None) {
+                        if subscriber.sender.is_full(&event, None, &index.metrics) {
                             subscriber.lagged.notify_one();
                         }
                     }
@@ -503,6 +554,10 @@ mod tests {
         for _ in 0..=QUEUE_CAPACITY {
             bus.publish(event("a"));
         }
+        assert_eq!(bus.queue_metrics().unwrap(), QueueMetricsSnapshot {
+            enqueued: QUEUE_CAPACITY as u64, full: 1, closed: 0,
+            high_watermark: QUEUE_CAPACITY as u64, capacity: QUEUE_CAPACITY,
+        });
         assert!(matches!(slow.recv().await, Err(ReceiveError::Lagged)));
         bus.publish(event("b"));
         assert_eq!(other.recv().await.unwrap().room, "b");
