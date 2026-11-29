@@ -686,4 +686,50 @@ mod tests {
         assert_eq!(budget.available_permits(), 32);
     }
 
+    #[tokio::test]
+    async fn custom_routing_limits_enforce_boundaries_and_release_permits() {
+        for mode in [RoutingMode::Indexed, RoutingMode::IndexedLowMemory] {
+            for (capacity, local, global, expected) in [
+                (1, 128, 256, (1, 0, 0)),
+                (8, 32, 256, (0, 1, 0)),
+                (8, 32, 32, (0, 0, 1)),
+            ] {
+                let bus = Bus::with_resources(mode, crate::config::ResourceLimits {
+                    queue_max_events: capacity, queue_max_bytes: local,
+                    global_queue_max_bytes: global, ..Default::default()
+                });
+                let mut a = bus.connect();
+                let mut b = bus.connect();
+                a.subscribe("a");
+                b.subscribe("b");
+                let large = |room: &str| Event {
+                    room: room.into(),
+                    payload: Payload::new(json!("x".repeat(20)), crate::delivery::DeliveryMode::Shared),
+                };
+                let (local_budget, global_budget) = match &a {
+                    Receiver::Indexed(inner) => (inner.queue.as_ref().unwrap().0.bytes.clone(), inner.index.global_bytes.clone()),
+                    _ => unreachable!(),
+                };
+                bus.publish(large("a"));
+                bus.publish(large(if expected.2 == 1 { "b" } else { "a" }));
+                let metrics = bus.queue_metrics().unwrap();
+                assert_eq!(metrics.capacity, capacity);
+                assert_eq!((metrics.full, metrics.byte_full, metrics.global_byte_full), expected);
+                if expected.2 == 1 {
+                    assert!(matches!(b.recv().await, Err(ReceiveError::GlobalOverload)));
+                } else {
+                    assert!(matches!(a.recv().await, Err(ReceiveError::Lagged)));
+                }
+                drop(a);
+                assert_eq!(local_budget.available_permits(), local);
+                assert_eq!(global_budget.available_permits(), global);
+                drop(b);
+                let mut fresh = bus.connect();
+                fresh.subscribe("a");
+                bus.publish(large("a"));
+                assert_eq!(fresh.recv().await.unwrap().room, "a");
+                assert_eq!(global_budget.available_permits(), global);
+            }
+        }
+    }
 }
