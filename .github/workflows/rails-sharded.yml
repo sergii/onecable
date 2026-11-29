@@ -7,7 +7,7 @@ on:
         description: Capacity connections (50000 or 100000)
         type: choice
         options: ['50000', '100000']
-        default: '50000'
+        default: '100000'
   pull_request:
     paths:
       - '.github/workflows/rails-sharded.yml'
@@ -24,7 +24,7 @@ concurrency:
 jobs:
   rails-sharded:
     runs-on: ubuntu-22.04
-    timeout-minutes: 60
+    timeout-minutes: 90
     env:
       RAILS_BENCH_REDIS_IMAGE: redis@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
       RAILS_BENCH_ANYCABLE_IMAGE: anycable/anycable-go@sha256:97157c28dd8aacba3d597db67a162d5a325d4831f7e2bedd2cb38022318375cd
@@ -66,7 +66,7 @@ jobs:
         run: python3 lab/rails-comparison.py --counts 1000 --rounds 20 --hold 6 --repeats 1 --shard-size 500
       - name: Run authenticated sharded capacity probe
         env:
-          BENCH_COUNT: ${{ inputs.count || '50000' }}
+          BENCH_COUNT: ${{ inputs.count || '100000' }}
         run: |
           case "$BENCH_COUNT" in 50000|100000) ;; *) exit 1 ;; esac
           sudo prlimit --pid "$$" --nofile=262144:262144

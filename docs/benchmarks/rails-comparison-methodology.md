@@ -53,3 +53,7 @@ The new [sharded workflow](../../.github/workflows/rails-sharded.yml) runs three
 ## Verified sharded 50k run
 
 Sharded workflow #2 (46197762752) passed all six trials. See [50k report](2026-11-29-real-rails-50k.md) and raw JSON. The sharded harness is now verified at 1k and 50k, with one trial per engine at each size. Do not pool throughput with the single-process harness.
+
+## 100k capacity milestone
+
+After verified 50k results, the sharded workflow defaults to 100k on the PR and manual dispatch; 50k remains selectable manually. Same sharded-v1 workload, exact image digests, two server/two client CPU affinities, 20 shards of 5,000 Alice subscribers plus one Bob sentinel each (100,020 sockets), 20 measured broadcasts, 2,000,000 expected deliveries per engine. The workflow timeout is raised to 90 minutes for the larger capacity probe. Three 1k smoke trials precede one 100k trial per engine. Results are pending; runner memory, generator overhead and socket limits remain potential constraints. An existing 50k repeat may finish first because the workflow concurrency group does not cancel active runs.
