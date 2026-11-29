@@ -57,3 +57,7 @@ Sharded workflow #2 (46197762752) passed all six trials. See [50k report](2026-1
 ## 100k capacity milestone
 
 After verified 50k results, the sharded workflow defaults to 100k on the PR and manual dispatch; 50k remains selectable manually. Same sharded-v1 workload, exact image digests, two server/two client CPU affinities, 20 shards of 5,000 Alice subscribers plus one Bob sentinel each (100,020 sockets), 20 measured broadcasts, 2,000,000 expected deliveries per engine. The workflow timeout is raised to 90 minutes for the larger capacity probe. Three 1k smoke trials precede one 100k trial per engine. Results are pending; runner memory, generator overhead and socket limits remain potential constraints. An existing 50k repeat may finish first because the workflow concurrency group does not cancel active runs.
+
+## Verified 100k results (partial overall workflow failure)
+
+Sharded workflow #4 (46210226236) passed both RPC engines at 100,020 connections, with 2 million measured deliveries each. Native timed out during admission of its twentieth shard, so the job failed overall. See [100k report](2026-11-29-real-rails-100k.md) and raw evidence. Do not infer a native capacity ceiling or report a native 100k throughput. Gate the expensive workflow to manual dispatch or the rails-benchmark-sharded PR label after recording this milestone.

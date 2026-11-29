@@ -23,6 +23,7 @@ concurrency:
 
 jobs:
   rails-sharded:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.pull_request.labels.*.name, 'rails-benchmark-sharded')
     runs-on: ubuntu-22.04
     timeout-minutes: 90
     env:

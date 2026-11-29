@@ -1,0 +1,348 @@
+{
+  "run_id": 46210226236,
+  "job_id": 141186366446,
+  "commit": "7868be167d370f4a11d7c7ac0dc85d5c35f06bb9",
+  "workflow_conclusion": "failure",
+  "rows": [
+    {
+      "harness": "sharded-v1",
+      "count": 1000,
+      "connections": 1002,
+      "shards": 2,
+      "shard_size": 500,
+      "rounds": 20,
+      "deliveries": 20000,
+      "connect_ms": 3282.906626000011,
+      "action_ms": 705.2633289999794,
+      "action_p50_ms": 0.86560499999905,
+      "action_p99_ms": 6.404516999988118,
+      "publish_ms": 1836.5041190000193,
+      "delivery_barrier_ms": 1730.3990210000193,
+      "p50_ms": 44.283293999993475,
+      "p95_ms": 80.25066099999822,
+      "p99_ms": 90.66547599999467,
+      "observed_deliveries_per_second": 10890.255999474723,
+      "publisher_rss_kib": 68804,
+      "publisher_cpu_seconds": 0.012907000000000002,
+      "invalid": 0,
+      "duplicates": 0,
+      "closed": 0,
+      "engine": "native",
+      "repeat": 0,
+      "components": {
+        "broker": {
+          "hold_rss_bytes": 8912896,
+          "peak_sampled_rss_bytes": 8912896,
+          "publish_cpu_seconds": 0.009999999999999995
+        },
+        "rails_transport": {
+          "hold_rss_bytes": 130441216,
+          "peak_sampled_rss_bytes": 144990208,
+          "publish_cpu_seconds": 1.6600000000000001
+        },
+        "publisher": {
+          "hold_rss_bytes": 69992448,
+          "peak_sampled_rss_bytes": 70254592,
+          "publish_cpu_seconds": 0.020000000000000018
+        }
+      },
+      "total_hold_rss_bytes": 139354112,
+      "total_publish_cpu_seconds": 1.6700000000000002,
+      "full_hold_rss_bytes": 209346560,
+      "full_publish_cpu_seconds": 1.6900000000000002,
+      "server_cores": [
+        0,
+        1
+      ],
+      "client_cores": [
+        2,
+        3
+      ],
+      "nofile_required": 3024,
+      "redis_image": "redis@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe",
+      "anycable_image": "anycable/anycable-go@sha256:97157c28dd8aacba3d597db67a162d5a325d4831f7e2bedd2cb38022318375cd"
+    },
+    {
+      "harness": "sharded-v1",
+      "count": 1000,
+      "connections": 1002,
+      "shards": 2,
+      "shard_size": 500,
+      "rounds": 20,
+      "deliveries": 20000,
+      "connect_ms": 3526.0628639999777,
+      "action_ms": 1835.5949079999991,
+      "action_p50_ms": 9.044020000001183,
+      "action_p99_ms": 11.698972999991383,
+      "publish_ms": 401.42536100000143,
+      "delivery_barrier_ms": 298.30770899995696,
+      "p50_ms": 6.563903999980539,
+      "p95_ms": 14.47600200001034,
+      "p99_ms": 17.78160799999023,
+      "observed_deliveries_per_second": 49822.46251252653,
+      "publisher_rss_kib": 81484,
+      "publisher_cpu_seconds": 0.018102000000000062,
+      "invalid": 0,
+      "duplicates": 0,
+      "closed": 0,
+      "engine": "anycable",
+      "repeat": 0,
+      "components": {
+        "broker": {
+          "hold_rss_bytes": 8912896,
+          "peak_sampled_rss_bytes": 8912896,
+          "publish_cpu_seconds": 0
+        },
+        "rails_rpc": {
+          "hold_rss_bytes": 101150720,
+          "peak_sampled_rss_bytes": 101150720,
+          "publish_cpu_seconds": 0
+        },
+        "transport": {
+          "hold_rss_bytes": 64356352,
+          "peak_sampled_rss_bytes": 66453504,
+          "publish_cpu_seconds": 0.34999999999999987
+        },
+        "publisher": {
+          "hold_rss_bytes": 83083264,
+          "peak_sampled_rss_bytes": 83345408,
+          "publish_cpu_seconds": 0.010000000000000009
+        }
+      },
+      "total_hold_rss_bytes": 174419968,
+      "total_publish_cpu_seconds": 0.34999999999999987,
+      "full_hold_rss_bytes": 257503232,
+      "full_publish_cpu_seconds": 0.3599999999999999,
+      "server_cores": [
+        0,
+        1
+      ],
+      "client_cores": [
+        2,
+        3
+      ],
+      "nofile_required": 3024,
+      "redis_image": "redis@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe",
+      "anycable_image": "anycable/anycable-go@sha256:97157c28dd8aacba3d597db67a162d5a325d4831f7e2bedd2cb38022318375cd"
+    },
+    {
+      "harness": "sharded-v1",
+      "count": 1000,
+      "connections": 1002,
+      "shards": 2,
+      "shard_size": 500,
+      "rounds": 20,
+      "deliveries": 20000,
+      "connect_ms": 3379.8368980000087,
+      "action_ms": 1453.3834360000037,
+      "action_p50_ms": 8.38790600001812,
+      "action_p99_ms": 10.693104999983916,
+      "publish_ms": 422.8392820000008,
+      "delivery_barrier_ms": 317.5090260000143,
+      "p50_ms": 7.097850000020117,
+      "p95_ms": 14.110230999998748,
+      "p99_ms": 21.46591199998511,
+      "observed_deliveries_per_second": 47299.295149214544,
+      "publisher_rss_kib": 81580,
+      "publisher_cpu_seconds": 0.02079999999999993,
+      "invalid": 0,
+      "duplicates": 0,
+      "closed": 0,
+      "engine": "onecable",
+      "repeat": 0,
+      "components": {
+        "broker": {
+          "hold_rss_bytes": 9043968,
+          "peak_sampled_rss_bytes": 9043968,
+          "publish_cpu_seconds": 0
+        },
+        "rails_rpc": {
+          "hold_rss_bytes": 101277696,
+          "peak_sampled_rss_bytes": 101277696,
+          "publish_cpu_seconds": 0
+        },
+        "transport": {
+          "hold_rss_bytes": 19791872,
+          "peak_sampled_rss_bytes": 19791872,
+          "publish_cpu_seconds": 0.35
+        },
+        "publisher": {
+          "hold_rss_bytes": 83218432,
+          "peak_sampled_rss_bytes": 83349504,
+          "publish_cpu_seconds": 0.010000000000000009
+        }
+      },
+      "total_hold_rss_bytes": 130113536,
+      "total_publish_cpu_seconds": 0.35,
+      "full_hold_rss_bytes": 213331968,
+      "full_publish_cpu_seconds": 0.36,
+      "server_cores": [
+        0,
+        1
+      ],
+      "client_cores": [
+        2,
+        3
+      ],
+      "nofile_required": 3024,
+      "redis_image": "redis@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe",
+      "anycable_image": "anycable/anycable-go@sha256:97157c28dd8aacba3d597db67a162d5a325d4831f7e2bedd2cb38022318375cd"
+    },
+    {
+      "harness": "sharded-v1",
+      "count": 100000,
+      "connections": 100020,
+      "shards": 20,
+      "shard_size": 5000,
+      "rounds": 20,
+      "deliveries": 2000000,
+      "connect_ms": 421555.5827830001,
+      "action_ms": 314664.64244700014,
+      "action_p50_ms": 17.10009100008756,
+      "action_p99_ms": 59.41035499982536,
+      "publish_ms": 55409.52133300016,
+      "delivery_barrier_ms": 55234.166129999794,
+      "p50_ms": 1408.681338999886,
+      "p95_ms": 2627.4105169998948,
+      "p99_ms": 2757.845178999938,
+      "observed_deliveries_per_second": 36094.87957819378,
+      "publisher_rss_kib": 82172,
+      "publisher_cpu_seconds": 0.026888000000000023,
+      "invalid": 0,
+      "duplicates": 0,
+      "closed": 0,
+      "engine": "anycable",
+      "repeat": 0,
+      "components": {
+        "broker": {
+          "hold_rss_bytes": 9437184,
+          "peak_sampled_rss_bytes": 9437184,
+          "publish_cpu_seconds": 0.27
+        },
+        "rails_rpc": {
+          "hold_rss_bytes": 106639360,
+          "peak_sampled_rss_bytes": 106639360,
+          "publish_cpu_seconds": 0.029999999999972715
+        },
+        "transport": {
+          "hold_rss_bytes": 3299917824,
+          "peak_sampled_rss_bytes": 3332161536,
+          "publish_cpu_seconds": 108.86000000000001
+        },
+        "publisher": {
+          "hold_rss_bytes": 83587072,
+          "peak_sampled_rss_bytes": 83849216,
+          "publish_cpu_seconds": 0.020000000000000018
+        }
+      },
+      "total_hold_rss_bytes": 3415994368,
+      "total_publish_cpu_seconds": 109.15999999999998,
+      "full_hold_rss_bytes": 3499581440,
+      "full_publish_cpu_seconds": 109.17999999999998,
+      "server_cores": [
+        0,
+        1
+      ],
+      "client_cores": [
+        2,
+        3
+      ],
+      "nofile_required": 201024,
+      "redis_image": "redis@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe",
+      "anycable_image": "anycable/anycable-go@sha256:97157c28dd8aacba3d597db67a162d5a325d4831f7e2bedd2cb38022318375cd"
+    },
+    {
+      "harness": "sharded-v1",
+      "count": 100000,
+      "connections": 100020,
+      "shards": 20,
+      "shard_size": 5000,
+      "rounds": 20,
+      "deliveries": 2000000,
+      "connect_ms": 356785.3300719999,
+      "action_ms": 216759.56046900013,
+      "action_p50_ms": 13.26751000015065,
+      "action_p99_ms": 18.823220999911427,
+      "publish_ms": 37586.93023899989,
+      "delivery_barrier_ms": 37420.11706899991,
+      "p50_ms": 765.442795000039,
+      "p95_ms": 1724.1014129999094,
+      "p99_ms": 1837.4400430000387,
+      "observed_deliveries_per_second": 53209.98515395696,
+      "publisher_rss_kib": 81724,
+      "publisher_cpu_seconds": 0.015877999999999837,
+      "invalid": 0,
+      "duplicates": 0,
+      "closed": 0,
+      "engine": "onecable",
+      "repeat": 0,
+      "components": {
+        "broker": {
+          "hold_rss_bytes": 9306112,
+          "peak_sampled_rss_bytes": 9306112,
+          "publish_cpu_seconds": 0.18999999999999995
+        },
+        "rails_rpc": {
+          "hold_rss_bytes": 107016192,
+          "peak_sampled_rss_bytes": 107016192,
+          "publish_cpu_seconds": 0.01999999999998181
+        },
+        "transport": {
+          "hold_rss_bytes": 1363607552,
+          "peak_sampled_rss_bytes": 1363738624,
+          "publish_cpu_seconds": 72.77000000000004
+        },
+        "publisher": {
+          "hold_rss_bytes": 83243008,
+          "peak_sampled_rss_bytes": 83636224,
+          "publish_cpu_seconds": 0.019999999999999796
+        }
+      },
+      "total_hold_rss_bytes": 1479929856,
+      "total_publish_cpu_seconds": 72.98000000000002,
+      "full_hold_rss_bytes": 1563172864,
+      "full_publish_cpu_seconds": 73.00000000000001,
+      "server_cores": [
+        0,
+        1
+      ],
+      "client_cores": [
+        2,
+        3
+      ],
+      "nofile_required": 201024,
+      "redis_image": "redis@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe",
+      "anycable_image": "anycable/anycable-go@sha256:97157c28dd8aacba3d597db67a162d5a325d4831f7e2bedd2cb38022318375cd"
+    }
+  ],
+  "native_failure": {
+    "completed_shards": 19,
+    "cumulative_admitted_sockets": 95019,
+    "shard_deadline_seconds": 180,
+    "progress": [
+      "2026-11-29T01:35:02.8112891Z RAILS_BENCH_PROGRESS connected shard 0 source 127.0.0.2 sockets 5001",
+      "2026-11-29T01:35:18.1001102Z RAILS_BENCH_PROGRESS connected shard 1 source 127.0.0.3 sockets 5001",
+      "2026-11-29T01:35:34.7135928Z RAILS_BENCH_PROGRESS connected shard 2 source 127.0.0.4 sockets 5001",
+      "2026-11-29T01:35:52.2858171Z RAILS_BENCH_PROGRESS connected shard 3 source 127.0.0.5 sockets 5001",
+      "2026-11-29T01:36:10.7947770Z RAILS_BENCH_PROGRESS connected shard 4 source 127.0.0.6 sockets 5001",
+      "2026-11-29T01:36:30.0126572Z RAILS_BENCH_PROGRESS connected shard 5 source 127.0.0.7 sockets 5001",
+      "2026-11-29T01:36:51.3290391Z RAILS_BENCH_PROGRESS connected shard 6 source 127.0.0.8 sockets 5001",
+      "2026-11-29T01:37:14.9196321Z RAILS_BENCH_PROGRESS connected shard 7 source 127.0.0.9 sockets 5001",
+      "2026-11-29T01:37:38.9787356Z RAILS_BENCH_PROGRESS connected shard 8 source 127.0.0.10 sockets 5001",
+      "2026-11-29T01:38:07.9635574Z RAILS_BENCH_PROGRESS connected shard 9 source 127.0.0.11 sockets 5001",
+      "2026-11-29T01:38:39.2243510Z RAILS_BENCH_PROGRESS connected shard 10 source 127.0.0.12 sockets 5001",
+      "2026-11-29T01:39:12.3555630Z RAILS_BENCH_PROGRESS connected shard 11 source 127.0.0.13 sockets 5001",
+      "2026-11-29T01:39:56.5674378Z RAILS_BENCH_PROGRESS connected shard 12 source 127.0.0.14 sockets 5001",
+      "2026-11-29T01:40:50.6935529Z RAILS_BENCH_PROGRESS connected shard 13 source 127.0.0.15 sockets 5001",
+      "2026-11-29T01:41:44.2724805Z RAILS_BENCH_PROGRESS connected shard 14 source 127.0.0.16 sockets 5001",
+      "2026-11-29T01:42:45.6303883Z RAILS_BENCH_PROGRESS connected shard 15 source 127.0.0.17 sockets 5001",
+      "2026-11-29T01:44:00.9057123Z RAILS_BENCH_PROGRESS connected shard 16 source 127.0.0.18 sockets 5001",
+      "2026-11-29T01:45:48.3645554Z RAILS_BENCH_PROGRESS connected shard 17 source 127.0.0.19 sockets 5001",
+      "2026-11-29T01:48:12.1203889Z RAILS_BENCH_PROGRESS connected shard 18 source 127.0.0.20 sockets 5001"
+    ],
+    "error": [
+      "2026-11-29T01:51:18.6975375Z RAILS_COMPARISON_ERROR {\"engine\": \"native\", \"count\": 100000, \"error\": \"workload failed; see rails-native-100000-0.log\"}",
+      "2026-11-29T01:51:18.6983931Z Error: Timeout: 19:connected:"
+    ]
+  }
+}
