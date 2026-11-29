@@ -83,3 +83,7 @@ The benchmark-validated local default is a 4 KiB read buffer, indexed routing an
 ### Experimental profiles
 
 `ONECABLE_ROUTING=indexed-low-memory` combines compact event queues, lazy queue creation and small per-connection registries. It is not the default. See [Lab](docs/lab.md) and [allocator, registry and heartbeat evidence](docs/benchmarks/2026-11-28-allocator-registry-heartbeat.md). The next integration milestone is described in [Rails integration plan](docs/rails-integration.md).
+
+## Production readiness
+
+See [production readiness plan](docs/production-readiness.md) for fault-injection gates and release criteria. The authenticated executable remains a local experimental integration, not a production deployment recommendation.
