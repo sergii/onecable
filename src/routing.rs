@@ -8,10 +8,20 @@ use tokio::sync::{broadcast, mpsc, Notify};
 
 const QUEUE_CAPACITY: usize = 256;
 const QUEUE_BYTE_CAPACITY: usize = 1024 * 1024;
+const GLOBAL_QUEUE_BYTE_CAPACITY: usize = 256 * 1024 * 1024;
+
+fn global_budget() -> Arc<tokio::sync::Semaphore> {
+    Arc::new(tokio::sync::Semaphore::new(GLOBAL_QUEUE_BYTE_CAPACITY))
+}
+
+struct Reservations {
+    _local: tokio::sync::OwnedSemaphorePermit,
+    _global: tokio::sync::OwnedSemaphorePermit,
+}
 
 struct Queued<T> {
     event: T,
-    _reservation: tokio::sync::OwnedSemaphorePermit,
+    _reservation: Reservations,
 }
 
 #[derive(Clone, Debug)]
@@ -37,14 +47,22 @@ pub(crate) enum Bus {
     Indexed(Arc<Index>),
 }
 
-#[derive(Default)]
 pub(crate) struct Index {
     compact: bool,
     lazy: bool,
     small_registry: bool,
     next_id: AtomicU64,
     metrics: QueueMetrics,
+    global_bytes: Arc<tokio::sync::Semaphore>,
     rooms: Mutex<HashMap<String, HashMap<u64, Subscriber>>>,
+}
+
+impl Default for Index {
+    fn default() -> Self {
+        Self { compact: false, lazy: false, small_registry: false,
+            next_id: AtomicU64::new(0), metrics: QueueMetrics::default(),
+            global_bytes: global_budget(), rooms: Mutex::new(HashMap::new()) }
+    }
 }
 
 #[derive(Default)]
@@ -52,6 +70,7 @@ struct QueueMetrics {
     enqueued: AtomicU64,
     full: AtomicU64,
     byte_full: AtomicU64,
+    global_byte_full: AtomicU64,
     closed: AtomicU64,
     high_watermark: AtomicU64,
 }
@@ -61,6 +80,7 @@ pub struct QueueMetricsSnapshot {
     pub enqueued: u64,
     pub full: u64,
     pub byte_full: u64,
+    pub global_byte_full: u64,
     pub closed: u64,
     pub high_watermark: u64,
     pub capacity: usize,
@@ -192,7 +212,7 @@ impl std::ops::Deref for ReceivedEvent {
 
 impl QueueSender {
     // A full queue is a slow-consumer signal, not silent message loss.
-    fn is_full(&self, event: &Event, shared: Option<&Arc<Event>>, metrics: &QueueMetrics, reservation: tokio::sync::OwnedSemaphorePermit) -> bool {
+    fn is_full(&self, event: &Event, shared: Option<&Arc<Event>>, metrics: &QueueMetrics, reservation: Reservations) -> bool {
         use mpsc::error::TrySendError;
         let (result, depth) = match self {
             Self::Owned(sender) => (sender.try_send(Queued { event: event.clone(), _reservation: reservation }).map_err(|err| match err {
@@ -258,6 +278,7 @@ impl Bus {
             enqueued: m.enqueued.load(Ordering::Relaxed),
             full: m.full.load(Ordering::Relaxed),
             byte_full: m.byte_full.load(Ordering::Relaxed),
+            global_byte_full: m.global_byte_full.load(Ordering::Relaxed),
             closed: m.closed.load(Ordering::Relaxed),
             high_watermark: m.high_watermark.load(Ordering::Relaxed),
             capacity: QUEUE_CAPACITY,
@@ -305,7 +326,14 @@ impl Bus {
                         index.metrics.byte_full.fetch_add(1, Ordering::Relaxed);
                         subscriber.lagged.notify_one();
                     }
-                    permit
+                    let local = permit?;
+                    let global = index.global_bytes.clone().try_acquire_many_owned(bytes as u32).ok();
+                    if global.is_none() {
+                        index.metrics.global_byte_full.fetch_add(1, Ordering::Relaxed);
+                        // A missed event requires reconnect; this is server overload, not proof of a slow client.
+                        subscriber.lagged.notify_one();
+                    }
+                    Some(Reservations { _local: local, _global: global? })
                 };
                 if index.compact {
                     let shared = Arc::new(event);
@@ -576,7 +604,7 @@ mod tests {
             bus.publish(event("a"));
         }
         assert_eq!(bus.queue_metrics().unwrap(), QueueMetricsSnapshot {
-            enqueued: QUEUE_CAPACITY as u64, full: 1, byte_full: 0, closed: 0,
+            enqueued: QUEUE_CAPACITY as u64, full: 1, byte_full: 0, global_byte_full: 0, closed: 0,
             high_watermark: QUEUE_CAPACITY as u64, capacity: QUEUE_CAPACITY,
         });
         assert!(matches!(slow.recv().await, Err(ReceiveError::Lagged)));
@@ -617,6 +645,31 @@ mod tests {
             healthy.recv().await.unwrap();
             assert_eq!(healthy_bytes.available_permits(), QUEUE_BYTE_CAPACITY);
         }
+    }
+
+    #[tokio::test]
+    async fn global_budget_rejection_releases_local_and_global_permits() {
+        let budget = Arc::new(tokio::sync::Semaphore::new(32));
+        let bus = Bus::Indexed(Arc::new(Index { global_bytes: budget.clone(), ..Index::default() }));
+        let mut a = bus.connect();
+        let mut b = bus.connect();
+        a.subscribe("a");
+        b.subscribe("b");
+        let large = |room: &str| Event { room: room.into(), payload: Payload::new(json!("x".repeat(20)), crate::delivery::DeliveryMode::Shared) };
+        bus.publish(large("a"));
+        bus.publish(large("b"));
+        assert_eq!(bus.queue_metrics().unwrap().global_byte_full, 1);
+        assert_eq!(bus.queue_metrics().unwrap().byte_full, 0);
+        assert!(matches!(b.recv().await, Err(ReceiveError::Lagged)));
+        if let Receiver::Indexed(inner) = &b {
+            assert_eq!(inner.queue.as_ref().unwrap().0.bytes.available_permits(), QUEUE_BYTE_CAPACITY);
+        }
+        drop(b);
+        a.recv().await.unwrap();
+        assert_eq!(budget.available_permits(), 32);
+        bus.publish(large("a"));
+        drop(a);
+        assert_eq!(budget.available_permits(), 32);
     }
 
 }
