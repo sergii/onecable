@@ -267,3 +267,48 @@ impl Session {
         })
     }
 }
+
+#[cfg(test)]
+mod aggregate_budget_tests {
+    use super::*;
+
+    fn session() -> Session {
+        let mut session = Session::default();
+        session.authenticate(ConnectResponse {
+            status: Status::Success, identifiers: "alice".into(),
+            transmissions: vec![], connection_state: State::new(),
+        }).unwrap();
+        session
+    }
+
+    fn subscribe(session: &mut Session, id: &str, streams: Vec<String>) -> Result<MembershipDelta, SessionError> {
+        let request = session.request(CommandKind::Subscribe, id.into(), String::new(), String::new(), State::new()).unwrap();
+        session.apply(&request, CommandResponse {
+            status: Status::Success, disconnect: false, stop_all_streams: false,
+            streams, stopped_streams: vec![], transmissions: vec![],
+            connection_state: State::new(), subscription_state: State::new(),
+        })
+    }
+
+    #[test]
+    fn aggregate_stream_limit_rejects_without_mutation() {
+        let mut session = session();
+        for i in 0..4 {
+            subscribe(&mut session, &format!("sub{i}"), (0..64).map(|j| format!("stream{i}-{j}")).collect()).unwrap();
+        }
+        assert!(matches!(subscribe(&mut session, "extra", vec!["extra-stream".into()]), Err(SessionError::LimitExceeded)));
+        assert_eq!(session.subscriptions.len(), 4);
+        assert_eq!(session.identifiers_for_stream("extra-stream").count(), 0);
+        assert_eq!(session.identifiers_for_stream("stream0-0").count(), 1);
+    }
+
+    #[test]
+    fn aggregate_byte_limit_rejects_without_mutation() {
+        let mut session = session();
+        let streams = (0..63).map(|i| format!("{i:02}{}", "x".repeat(MAX_STRING_BYTES - 2))).collect();
+        subscribe(&mut session, "first", streams).unwrap();
+        assert!(matches!(subscribe(&mut session, "extra", vec!["y".repeat(MAX_STRING_BYTES)]), Err(SessionError::LimitExceeded)));
+        assert_eq!(session.subscriptions.len(), 1);
+        assert_eq!(session.subscriptions["first"].streams.len(), 63);
+    }
+}
