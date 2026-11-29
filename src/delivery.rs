@@ -38,6 +38,11 @@ impl Payload {
         }
     }
 
+    pub(crate) fn logical_bytes(&self) -> usize {
+        let value = match self { Self::Individual(value) => value, Self::Shared(shared) => &shared.value };
+        value.to_string().len()
+    }
+
     pub(crate) fn encode(&self, identifier: &str) -> Utf8Bytes {
         match self {
             Self::Individual(value) => protocol::delivery(identifier, value).to_string().into(),
