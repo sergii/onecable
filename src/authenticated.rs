@@ -62,7 +62,14 @@ pub struct Publisher {
     diagnostics: Arc<Diagnostics>,
 }
 
+pub use crate::routing::QueueMetricsSnapshot;
+
 impl Publisher {
+    /// Observed aggregate metrics for the authenticated indexed router.
+    pub fn queue_metrics(&self) -> QueueMetricsSnapshot {
+        self.events.queue_metrics().expect("authenticated routing is indexed")
+    }
+
     pub fn failure_count(&self, reason: DisconnectReason) -> u64 {
         self.diagnostics.counts[reason as usize].load(Ordering::Relaxed)
     }
