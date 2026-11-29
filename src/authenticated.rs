@@ -17,7 +17,6 @@ use crate::{
 const RPC_TIMEOUT: Duration = Duration::from_secs(5);
 const SEND_TIMEOUT: Duration = Duration::from_secs(5);
 const MAX_FRAME: usize = 16 * 1024;
-const DEFAULT_CONNECTION_LIMIT: usize = 100_000;
 const DEFAULT_PENDING_AUTH_LIMIT: usize = 128;
 
 #[derive(Clone)]
@@ -90,12 +89,25 @@ impl Publisher {
 }
 
 pub async fn serve(listener: tokio::net::TcpListener, backend: Arc<dyn Backend>, config: AuthConfig) -> std::io::Result<()> {
-    let (router, _publisher) = app(backend, config);
+    let limits = crate::config::ResourceLimits::from_env().map_err(|err| std::io::Error::new(std::io::ErrorKind::InvalidInput, err))?;
+    let (router, _publisher) = app_with_resources(backend, config, limits).map_err(|err| std::io::Error::new(std::io::ErrorKind::InvalidInput, err))?;
     axum::serve(listener, router).await
 }
 
 pub fn app(backend: Arc<dyn Backend>, config: AuthConfig) -> (Router, Publisher) {
-    app_with_connection_limit(backend, config, DEFAULT_CONNECTION_LIMIT)
+    app_with_resources(backend, config, crate::config::ResourceLimits::default())
+        .expect("default resource limits are valid")
+}
+
+/// Validate resource configuration before constructing the authenticated router.
+/// Routing and session limits will be wired separately.
+pub fn app_with_resources(
+    backend: Arc<dyn Backend>,
+    config: AuthConfig,
+    limits: crate::config::ResourceLimits,
+) -> Result<(Router, Publisher), String> {
+    limits.validate()?;
+    Ok(app_with_limits(backend, config, limits.max_connections, limits.max_pending_auth))
 }
 
 pub fn app_with_connection_limit(backend: Arc<dyn Backend>, config: AuthConfig, limit: usize) -> (Router, Publisher) {
