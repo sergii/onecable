@@ -223,7 +223,7 @@ async fn connection(mut socket: WebSocket, state: AppState) {
                             }
                         }
                     }
-                    Err(ReceiveError::Lagged) => {
+                    Err(ReceiveError::Lagged | ReceiveError::GlobalOverload) => {
                         let _ = send(&mut socket, protocol::disconnect("server_restart")).await;
                         break;
                     }
