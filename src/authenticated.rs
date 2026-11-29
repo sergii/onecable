@@ -1,5 +1,5 @@
 //! Isolated authenticated transport experiment. No demo publisher routes.
-use std::{sync::Arc, time::{Duration, SystemTime, UNIX_EPOCH}};
+use std::{sync::{Arc, atomic::{AtomicU64, Ordering}}, time::{Duration, SystemTime, UNIX_EPOCH}};
 use axum::{
     extract::{State as AxumState, ws::{Message, WebSocket, WebSocketUpgrade}},
     http::{header, HeaderMap, StatusCode},
@@ -26,20 +26,47 @@ pub struct AuthConfig {
     pub allow_missing_origin: bool,
 }
 
+#[derive(Debug, Clone, Copy)]
+pub enum DisconnectReason {
+    QueueOverflow,
+    SendTimeout,
+    SendBatchTimeout,
+    SocketSendError,
+    RoutingClosed,
+}
+
+#[derive(Default)]
+struct Diagnostics {
+    counts: [AtomicU64; 5],
+}
+
+impl Diagnostics {
+    fn record(&self, reason: DisconnectReason) {
+        self.counts[reason as usize].fetch_add(1, Ordering::Relaxed);
+        tracing::debug!(?reason, "authenticated transport failure");
+    }
+}
+
 #[derive(Clone)]
 struct AppState {
     backend: Arc<dyn Backend>,
     events: Bus,
     config: AuthConfig,
+    diagnostics: Arc<Diagnostics>,
 }
 
 // Trusted in-process producer only; no HTTP publish endpoint is exposed.
 #[derive(Clone)]
 pub struct Publisher {
     events: Bus,
+    diagnostics: Arc<Diagnostics>,
 }
 
 impl Publisher {
+    pub fn failure_count(&self, reason: DisconnectReason) -> u64 {
+        self.diagnostics.counts[reason as usize].load(Ordering::Relaxed)
+    }
+
     pub fn publish(&self, stream: String, payload: Value) -> Result<usize, &'static str> {
         if stream.is_empty() || stream.len() > MAX_FRAME || payload.to_string().len() > MAX_FRAME {
             return Err("publication exceeds limits");
@@ -55,11 +82,12 @@ pub async fn serve(listener: tokio::net::TcpListener, backend: Arc<dyn Backend>,
 
 pub fn app(backend: Arc<dyn Backend>, config: AuthConfig) -> (Router, Publisher) {
     let events = Bus::new(RoutingMode::Indexed);
-    let publisher = Publisher { events: events.clone() };
+    let diagnostics = Arc::new(Diagnostics::default());
+    let publisher = Publisher { events: events.clone(), diagnostics: diagnostics.clone() };
     let router = Router::new()
         .route("/healthz", get(|| async { "ok" }))
         .route("/cable", get(upgrade))
-        .with_state(AppState { backend, events, config });
+        .with_state(AppState { backend, events, config, diagnostics });
     (router, publisher)
 }
 
@@ -96,32 +124,35 @@ async fn upgrade(AxumState(state): AxumState<AppState>, headers: HeaderMap, ws: 
         .on_upgrade(move |socket| connection(socket, state, headers))
 }
 
-async fn send_message(socket: &mut WebSocket, message: Message) -> bool {
+async fn send_message(diagnostics: &Diagnostics, socket: &mut WebSocket, message: Message) -> bool {
     match tokio::time::timeout(SEND_TIMEOUT, socket.send(message)).await {
         Ok(Ok(())) => true,
         Ok(Err(_)) => {
-            tracing::debug!(reason = "socket_send_error", "authenticated session send failed");
+            diagnostics.record(DisconnectReason::SocketSendError);
             false
         }
         Err(_) => {
-            tracing::warn!(reason = "send_timeout", "authenticated session send failed");
+            diagnostics.record(DisconnectReason::SendTimeout);
             false
         }
     }
 }
 
-async fn send(socket: &mut WebSocket, frame: String) -> bool {
-    send_message(socket, Message::Text(frame.into())).await
+async fn send(diagnostics: &Diagnostics, socket: &mut WebSocket, frame: String) -> bool {
+    send_message(diagnostics, socket, Message::Text(frame.into())).await
 }
 
-async fn send_frames(socket: &mut WebSocket, frames: Vec<String>) -> bool {
+async fn send_frames(diagnostics: &Diagnostics, socket: &mut WebSocket, frames: Vec<String>) -> bool {
     // Bound total send time, not just each individual frame.
-    matches!(tokio::time::timeout(SEND_TIMEOUT, async {
+    match tokio::time::timeout(SEND_TIMEOUT, async {
         for frame in frames {
-            if !send(socket, frame).await { return false; }
+            if !send(diagnostics, socket, frame).await { return false; }
         }
         true
-    }).await, Ok(true))
+    }).await {
+        Ok(result) => result,
+        Err(_) => { diagnostics.record(DisconnectReason::SendBatchTimeout); false }
+    }
 }
 
 fn valid_rejection(frames: &[String], identifier: &str) -> bool {
@@ -139,18 +170,18 @@ async fn connection(mut socket: WebSocket, state: AppState, headers: State) {
     let response = match tokio::time::timeout(RPC_TIMEOUT, state.backend.connect(request)).await {
         Ok(Ok(response)) => response,
         _ => {
-            let _ = send(&mut socket, protocol::disconnect("server_restart").to_string()).await;
+            let _ = send(&state.diagnostics, &mut socket, protocol::disconnect("server_restart").to_string()).await;
             return;
         }
     };
     if response.status != Status::Success {
-        let _ = send(&mut socket, serde_json::json!({"type":"disconnect","reason":"unauthorized","reconnect":false}).to_string()).await;
+        let _ = send(&state.diagnostics, &mut socket, serde_json::json!({"type":"disconnect","reason":"unauthorized","reconnect":false}).to_string()).await;
         return;
     }
     if let Ok(frames) = session.authenticate(response) {
         // Do not fabricate a second welcome frame; the backend owns the protocol reply.
         let mut events = state.events.connect();
-        if send_frames(&mut socket, frames).await {
+        if send_frames(&state.diagnostics, &mut socket, frames).await {
             run_session(&mut socket, &state, &mut session, &mut events, &url, &headers).await;
         }
         // Release routing memberships before running a potentially slow disconnect callback.
@@ -172,7 +203,7 @@ async fn run_session(socket: &mut WebSocket, state: &AppState, session: &mut Ses
         tokio::select! {
             _ = heartbeat.tick() => {
                 let epoch = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs();
-                if !send(socket, protocol::ping(epoch).to_string()).await { return; }
+                if !send(&state.diagnostics, socket, protocol::ping(epoch).to_string()).await { return; }
             }
             incoming = socket.recv() => {
                 let raw = match incoming {
@@ -189,12 +220,12 @@ async fn run_session(socket: &mut WebSocket, state: &AppState, session: &mut Ses
                 let request = match session.request(kind, identifier.clone(), data, url.to_owned(), headers.clone()) {
                     Ok(request) => request,
                     Err(SessionError::DuplicateSubscription) => {
-                        if !send(socket, protocol::confirm(&identifier).to_string()).await { return; }
+                        if !send(&state.diagnostics, socket, protocol::confirm(&identifier).to_string()).await { return; }
                         continue;
                     }
                     Err(SessionError::UnknownSubscription) => continue,
                     Err(SessionError::LimitExceeded) if kind == CommandKind::Subscribe => {
-                        if !send(socket, protocol::reject(&identifier).to_string()).await { return; }
+                        if !send(&state.diagnostics, socket, protocol::reject(&identifier).to_string()).await { return; }
                         continue;
                     }
                     Err(_) => return,
@@ -202,19 +233,19 @@ async fn run_session(socket: &mut WebSocket, state: &AppState, session: &mut Ses
                 let response = match tokio::time::timeout(RPC_TIMEOUT, state.backend.command(request.clone())).await {
                     Ok(Ok(response)) => response,
                     _ => {
-                        let _ = send(socket, protocol::disconnect("server_restart").to_string()).await;
+                        let _ = send(&state.diagnostics, socket, protocol::disconnect("server_restart").to_string()).await;
                         return;
                     }
                 };
                 if response.disconnect {
                     // Conservative close: do not apply stream changes after a disconnect decision.
-                    let _ = send(socket, protocol::disconnect("remote").to_string()).await;
+                    let _ = send(&state.diagnostics, socket, protocol::disconnect("remote").to_string()).await;
                     return;
                 }
                 if response.status == Status::Rejected && kind == CommandKind::Subscribe {
                     if !valid_rejection(&response.transmissions, &identifier) { return; }
                     let frames = if response.transmissions.is_empty() { vec![protocol::reject(&identifier).to_string()] } else { response.transmissions };
-                    if !send_frames(socket, frames).await { return; }
+                    if !send_frames(&state.diagnostics, socket, frames).await { return; }
                     continue;
                 }
                 let delta = match session.apply(&request, response) {
@@ -223,21 +254,21 @@ async fn run_session(socket: &mut WebSocket, state: &AppState, session: &mut Ses
                 };
                 for stream in delta.removed { events.unsubscribe(&stream); }
                 for stream in delta.added { events.subscribe(&stream); }
-                if !send_frames(socket, delta.transmissions).await { return; }
+                if !send_frames(&state.diagnostics, socket, delta.transmissions).await { return; }
             }
             event = events.recv() => {
                 let Ok(event) = event else {
                     let reason = match event {
-                        Err(crate::routing::ReceiveError::Lagged) => "queue_overflow",
-                        Err(crate::routing::ReceiveError::Closed) => "routing_closed",
+                        Err(crate::routing::ReceiveError::Lagged) => DisconnectReason::QueueOverflow,
+                        Err(crate::routing::ReceiveError::Closed) => DisconnectReason::RoutingClosed,
                         Ok(_) => unreachable!(),
                     };
-                    tracing::warn!(reason = reason, "authenticated session routing failed");
-                    let _ = send(socket, protocol::disconnect("server_restart").to_string()).await;
+                    state.diagnostics.record(reason);
+                    let _ = send(&state.diagnostics, socket, protocol::disconnect("server_restart").to_string()).await;
                     return;
                 };
                 for identifier in session.identifiers_for_stream(&event.room) {
-                    if !send_message(socket, Message::Text(event.payload.encode(identifier))).await {
+                    if !send_message(&state.diagnostics, socket, Message::Text(event.payload.encode(identifier))).await {
                         return;
                     }
                 }
