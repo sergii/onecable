@@ -18,6 +18,7 @@ const RPC_TIMEOUT: Duration = Duration::from_secs(5);
 const SEND_TIMEOUT: Duration = Duration::from_secs(5);
 const MAX_FRAME: usize = 16 * 1024;
 const DEFAULT_CONNECTION_LIMIT: usize = 100_000;
+const DEFAULT_PENDING_AUTH_LIMIT: usize = 128;
 
 #[derive(Clone)]
 pub struct AuthConfig {
@@ -35,11 +36,12 @@ pub enum DisconnectReason {
     SocketSendError,
     RoutingClosed,
     AdmissionRejected,
+    AuthenticationAdmissionRejected,
 }
 
 #[derive(Default)]
 struct Diagnostics {
-    counts: [AtomicU64; 6],
+    counts: [AtomicU64; 7],
 }
 
 impl Diagnostics {
@@ -56,6 +58,7 @@ struct AppState {
     config: AuthConfig,
     diagnostics: Arc<Diagnostics>,
     admission: Arc<tokio::sync::Semaphore>,
+    pending_auth: Arc<tokio::sync::Semaphore>,
 }
 
 // Trusted in-process producer only; no HTTP publish endpoint is exposed.
@@ -95,14 +98,19 @@ pub fn app(backend: Arc<dyn Backend>, config: AuthConfig) -> (Router, Publisher)
 }
 
 pub fn app_with_connection_limit(backend: Arc<dyn Backend>, config: AuthConfig, limit: usize) -> (Router, Publisher) {
+    app_with_limits(backend, config, limit, DEFAULT_PENDING_AUTH_LIMIT)
+}
+
+pub fn app_with_limits(backend: Arc<dyn Backend>, config: AuthConfig, limit: usize, pending_auth_limit: usize) -> (Router, Publisher) {
     let admission = Arc::new(tokio::sync::Semaphore::new(limit));
+    let pending_auth = Arc::new(tokio::sync::Semaphore::new(pending_auth_limit));
     let events = Bus::new(RoutingMode::Indexed);
     let diagnostics = Arc::new(Diagnostics::default());
     let publisher = Publisher { events: events.clone(), diagnostics: diagnostics.clone() };
     let router = Router::new()
         .route("/healthz", get(|| async { "ok" }))
         .route("/cable", get(upgrade))
-        .with_state(AppState { backend, events, config, diagnostics, admission });
+        .with_state(AppState { backend, events, config, diagnostics, admission, pending_auth });
     (router, publisher)
 }
 
@@ -137,12 +145,16 @@ async fn upgrade(AxumState(state): AxumState<AppState>, headers: HeaderMap, ws: 
         state.diagnostics.record(DisconnectReason::AdmissionRejected);
         return StatusCode::SERVICE_UNAVAILABLE.into_response();
     };
+    let Ok(auth_permit) = state.pending_auth.clone().try_acquire_owned() else {
+        state.diagnostics.record(DisconnectReason::AuthenticationAdmissionRejected);
+        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+    };
     ws.protocols([protocol::SUBPROTOCOL])
         .read_buffer_size(crate::server::DEFAULT_READ_BUFFER_BYTES)
         .max_message_size(MAX_FRAME).max_frame_size(MAX_FRAME)
         .on_upgrade(move |socket| async move {
             let _permit = permit;
-            connection(socket, state, headers).await;
+            connection(socket, state, headers, auth_permit).await;
         })
 }
 
@@ -183,13 +195,15 @@ fn valid_rejection(frames: &[String], identifier: &str) -> bool {
             value["type"] == "reject_subscription" && value["identifier"] == identifier))
 }
 
-async fn connection(mut socket: WebSocket, state: AppState, headers: State) {
+async fn connection(mut socket: WebSocket, state: AppState, headers: State, auth_permit: tokio::sync::OwnedSemaphorePermit) {
     let mut session = Session::default();
     let url = state.config.cable_url.clone();
     let request = ConnectRequest { environment: Environment {
         url: url.clone(), headers: headers.clone(), connection_state: State::new(), subscription_state: State::new(),
     }};
-    let response = match tokio::time::timeout(RPC_TIMEOUT, state.backend.connect(request)).await {
+    let result = tokio::time::timeout(RPC_TIMEOUT, state.backend.connect(request)).await;
+    drop(auth_permit);
+    let response = match result {
         Ok(Ok(response)) => response,
         _ => {
             let _ = send(&state.diagnostics, &mut socket, protocol::disconnect("server_restart").to_string()).await;
