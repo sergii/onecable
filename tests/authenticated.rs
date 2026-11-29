@@ -6,7 +6,11 @@ use tokio_tungstenite::{connect_async, tungstenite::{client::IntoClientRequest, 
 type Client = WebSocketStream<MaybeTlsStream<tokio::net::TcpStream>>;
 
 #[derive(Default)]
-struct Fake { disconnects: AtomicUsize }
+struct Fake {
+    disconnects: AtomicUsize,
+    stalled: tokio::sync::Notify,
+    release: tokio::sync::Notify,
+}
 impl Backend for Fake {
     fn connect(&self, req: ConnectRequest) -> BackendFuture<'_, ConnectResponse> {
         Box::pin(async move {
@@ -21,6 +25,10 @@ impl Backend for Fake {
     }
     fn command(&self, req: CommandRequest) -> BackendFuture<'_, CommandResponse> {
         Box::pin(async move {
+            if req.kind == CommandKind::Perform && req.identifier == "slow" {
+                self.stalled.notify_one();
+                self.release.notified().await;
+            }
             let denied = req.identifier == "bob";
             let mut result = CommandResponse {
                 status: if denied { Status::Rejected } else { Status::Success },
@@ -28,7 +36,11 @@ impl Backend for Fake {
                 transmissions: vec![], connection_state: State::new(), subscription_state: State::new(),
             };
             if req.kind == CommandKind::Subscribe && !denied {
-                result.streams = vec!["orders:alice".into(), "notifications:alice".into()];
+                result.streams = if req.identifier == "slow" || req.identifier == "healthy" {
+                    vec![format!("isolation:{}", req.identifier)]
+                } else {
+                    vec!["orders:alice".into(), "notifications:alice".into()]
+                };
                 result.transmissions.push(json!({"type":"confirm_subscription","identifier":req.identifier}).to_string());
             }
             if req.kind == CommandKind::Perform {
@@ -101,5 +113,43 @@ async fn authorization_multistream_delivery_and_cleanup() {
     }).await.unwrap();
     assert_eq!(backend.disconnects.load(Ordering::SeqCst), 1);
     assert_eq!(publisher.publish("orders:alice".into(), json!({})).unwrap(), 0);
+    task.abort();
+}
+
+#[tokio::test]
+async fn rpc_stall_queue_overflow_isolates_healthy_session() {
+    let (url, publisher, backend, task) = start().await;
+    let mut slow = connect(&url, "alice", "http://localhost").await.unwrap();
+    let mut healthy = connect(&url, "alice", "http://localhost").await.unwrap();
+    for (client, id) in [(&mut slow, "slow"), (&mut healthy, "healthy")] {
+        assert_eq!(recv(client).await["type"], "welcome");
+        send(client, json!({"command":"subscribe","identifier":id})).await;
+        assert_eq!(recv(client).await, json!({"type":"confirm_subscription","identifier":id}));
+    }
+    send(&mut slow, json!({"command":"message","identifier":"slow","data":"{}"})).await;
+    tokio::time::timeout(Duration::from_secs(2), backend.stalled.notified()).await.unwrap();
+
+    // Fill the indexed queue while the session is blocked in the backend RPC.
+    for seq in 0..=256 {
+        assert_eq!(publisher.publish("isolation:slow".into(), json!({"seq":seq})).unwrap(), 1);
+    }
+    for seq in 0..8 {
+        assert_eq!(publisher.publish("isolation:healthy".into(), json!({"seq":seq})).unwrap(), 1);
+        assert_eq!(recv(&mut healthy).await, json!({"identifier":"healthy","message":{"seq":seq}}));
+    }
+    backend.release.notify_one();
+    assert_eq!(recv(&mut slow).await["message"]["action"], "read");
+    let disconnected = recv(&mut slow).await;
+    assert_eq!(disconnected["type"], "disconnect");
+    assert_eq!(disconnected["reason"], "server_restart");
+    tokio::time::timeout(Duration::from_secs(2), async {
+        while backend.disconnects.load(Ordering::SeqCst) == 0 {
+            tokio::task::yield_now().await;
+        }
+    }).await.unwrap();
+    assert_eq!(publisher.publish("isolation:slow".into(), json!({})).unwrap(), 0);
+    assert_eq!(publisher.publish("isolation:healthy".into(), json!({"seq":8})).unwrap(), 1);
+    assert_eq!(recv(&mut healthy).await, json!({"identifier":"healthy","message":{"seq":8}}));
+    healthy.close(None).await.unwrap();
     task.abort();
 }
