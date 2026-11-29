@@ -317,4 +317,35 @@ mod aggregate_budget_tests {
         assert_eq!(session.subscriptions.len(), 1);
         assert_eq!(session.subscriptions["first"].streams.len(), 63);
     }
+    #[test]
+    fn custom_session_byte_limit_applies_at_authentication() {
+        let mut session = Session::with_resources(crate::config::ResourceLimits {
+            session_max_bytes: 5, ..Default::default()
+        });
+        for (identifiers, accepted) in [("abcdef", false), ("alice", true)] {
+            let result = session.authenticate(ConnectResponse {
+                status: Status::Success, identifiers: identifiers.into(),
+                transmissions: vec![], connection_state: State::new(),
+            });
+            if accepted {
+                assert!(result.is_ok());
+            } else {
+                assert!(matches!(result, Err(SessionError::LimitExceeded)));
+                assert!(session.identifiers.is_none());
+            }
+        }
+        assert!(matches!(subscribe(&mut session, "s", vec!["x".into()]), Err(SessionError::LimitExceeded)));
+        assert!(session.subscriptions.is_empty());
+    }
+
+    #[test]
+    fn custom_session_stream_limit_preserves_existing_memberships() {
+        let mut session = session();
+        session.limits.session_max_streams = 2;
+        subscribe(&mut session, "first", vec!["a".into(), "b".into()]).unwrap();
+        assert!(matches!(subscribe(&mut session, "extra", vec!["c".into()]), Err(SessionError::LimitExceeded)));
+        assert_eq!(session.identifiers_for_stream("a").count(), 1);
+        assert_eq!(session.identifiers_for_stream("c").count(), 0);
+        assert_eq!(session.subscriptions.len(), 1);
+    }
 }
