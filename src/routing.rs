@@ -90,6 +90,7 @@ pub struct QueueMetricsSnapshot {
 struct Subscriber {
     sender: QueueSender,
     lagged: Arc<Notify>,
+    global_overloaded: Arc<Notify>,
     bytes: Arc<tokio::sync::Semaphore>,
 }
 
@@ -253,6 +254,7 @@ impl QueueReceiver {
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum ReceiveError {
     Lagged,
+    GlobalOverload,
     Closed,
 }
 
@@ -331,7 +333,7 @@ impl Bus {
                     if global.is_none() {
                         index.metrics.global_byte_full.fetch_add(1, Ordering::Relaxed);
                         // A missed event requires reconnect; this is server overload, not proof of a slow client.
-                        subscriber.lagged.notify_one();
+                        subscriber.global_overloaded.notify_one();
                     }
                     Some(Reservations { _local: local, _global: global? })
                 };
@@ -365,7 +367,7 @@ fn new_queue(compact: bool) -> (Subscriber, QueueReceiver) {
         let (sender, receiver) = mpsc::channel(QUEUE_CAPACITY);
         (QueueSender::Owned(sender), QueueReceiver::Owned(receiver))
     };
-    (Subscriber { sender, lagged: Arc::new(Notify::new()), bytes: Arc::new(tokio::sync::Semaphore::new(QUEUE_BYTE_CAPACITY)) }, receiver)
+    (Subscriber { sender, lagged: Arc::new(Notify::new()), global_overloaded: Arc::new(Notify::new()), bytes: Arc::new(tokio::sync::Semaphore::new(QUEUE_BYTE_CAPACITY)) }, receiver)
 }
 
 impl Receiver {
@@ -403,6 +405,7 @@ impl Receiver {
                 };
                 tokio::select! {
                     biased;
+                    _ = subscriber.global_overloaded.notified() => Err(ReceiveError::GlobalOverload),
                     _ = subscriber.lagged.notified() => Err(ReceiveError::Lagged),
                     event = receiver.recv() => event.ok_or(ReceiveError::Closed),
                 }
@@ -660,7 +663,7 @@ mod tests {
         bus.publish(large("b"));
         assert_eq!(bus.queue_metrics().unwrap().global_byte_full, 1);
         assert_eq!(bus.queue_metrics().unwrap().byte_full, 0);
-        assert!(matches!(b.recv().await, Err(ReceiveError::Lagged)));
+        assert!(matches!(b.recv().await, Err(ReceiveError::GlobalOverload)));
         if let Receiver::Indexed(inner) = &b {
             assert_eq!(inner.queue.as_ref().unwrap().0.bytes.available_permits(), QUEUE_BYTE_CAPACITY);
         }
