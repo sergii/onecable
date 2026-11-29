@@ -7,6 +7,12 @@ use crate::delivery::Payload;
 use tokio::sync::{broadcast, mpsc, Notify};
 
 const QUEUE_CAPACITY: usize = 256;
+const QUEUE_BYTE_CAPACITY: usize = 1024 * 1024;
+
+struct Queued<T> {
+    event: T,
+    _reservation: tokio::sync::OwnedSemaphorePermit,
+}
 
 #[derive(Clone, Debug)]
 pub(crate) struct Event {
@@ -45,6 +51,7 @@ pub(crate) struct Index {
 struct QueueMetrics {
     enqueued: AtomicU64,
     full: AtomicU64,
+    byte_full: AtomicU64,
     closed: AtomicU64,
     high_watermark: AtomicU64,
 }
@@ -53,6 +60,7 @@ struct QueueMetrics {
 pub struct QueueMetricsSnapshot {
     pub enqueued: u64,
     pub full: u64,
+    pub byte_full: u64,
     pub closed: u64,
     pub high_watermark: u64,
     pub capacity: usize,
@@ -62,6 +70,7 @@ pub struct QueueMetricsSnapshot {
 struct Subscriber {
     sender: QueueSender,
     lagged: Arc<Notify>,
+    bytes: Arc<tokio::sync::Semaphore>,
 }
 
 pub(crate) enum Receiver {
@@ -156,13 +165,13 @@ impl<'a> Iterator for RoomKeys<'a> {
 
 #[derive(Clone)]
 enum QueueSender {
-    Owned(mpsc::Sender<Event>),
-    Shared(mpsc::Sender<Arc<Event>>),
+    Owned(mpsc::Sender<Queued<Event>>),
+    Shared(mpsc::Sender<Queued<Arc<Event>>>),
 }
 
 enum QueueReceiver {
-    Owned(mpsc::Receiver<Event>),
-    Shared(mpsc::Receiver<Arc<Event>>),
+    Owned(mpsc::Receiver<Queued<Event>>),
+    Shared(mpsc::Receiver<Queued<Arc<Event>>>),
 }
 
 pub(crate) enum ReceivedEvent {
@@ -183,13 +192,13 @@ impl std::ops::Deref for ReceivedEvent {
 
 impl QueueSender {
     // A full queue is a slow-consumer signal, not silent message loss.
-    fn is_full(&self, event: &Event, shared: Option<&Arc<Event>>, metrics: &QueueMetrics) -> bool {
+    fn is_full(&self, event: &Event, shared: Option<&Arc<Event>>, metrics: &QueueMetrics, reservation: tokio::sync::OwnedSemaphorePermit) -> bool {
         use mpsc::error::TrySendError;
         let (result, depth) = match self {
-            Self::Owned(sender) => (sender.try_send(event.clone()).map_err(|err| match err {
+            Self::Owned(sender) => (sender.try_send(Queued { event: event.clone(), _reservation: reservation }).map_err(|err| match err {
                 TrySendError::Full(_) => true, TrySendError::Closed(_) => false,
             }), QUEUE_CAPACITY - sender.capacity()),
-            Self::Shared(sender) => (sender.try_send(Arc::clone(shared.expect("compact event"))).map_err(|err| match err {
+            Self::Shared(sender) => (sender.try_send(Queued { event: Arc::clone(shared.expect("compact event")), _reservation: reservation }).map_err(|err| match err {
                 TrySendError::Full(_) => true, TrySendError::Closed(_) => false,
             }), QUEUE_CAPACITY - sender.capacity()),
         };
@@ -215,8 +224,8 @@ impl QueueSender {
 impl QueueReceiver {
     async fn recv(&mut self) -> Option<ReceivedEvent> {
         match self {
-            Self::Owned(receiver) => receiver.recv().await.map(ReceivedEvent::Owned),
-            Self::Shared(receiver) => receiver.recv().await.map(ReceivedEvent::Shared),
+            Self::Owned(receiver) => receiver.recv().await.map(|queued| ReceivedEvent::Owned(queued.event)),
+            Self::Shared(receiver) => receiver.recv().await.map(|queued| ReceivedEvent::Shared(queued.event)),
         }
     }
 }
@@ -248,6 +257,7 @@ impl Bus {
         Some(QueueMetricsSnapshot {
             enqueued: m.enqueued.load(Ordering::Relaxed),
             full: m.full.load(Ordering::Relaxed),
+            byte_full: m.byte_full.load(Ordering::Relaxed),
             closed: m.closed.load(Ordering::Relaxed),
             high_watermark: m.high_watermark.load(Ordering::Relaxed),
             capacity: QUEUE_CAPACITY,
@@ -288,16 +298,27 @@ impl Bus {
             Self::Indexed(index) => {
                 let rooms = index.rooms.lock().expect("routing lock poisoned");
                 let Some(members) = rooms.get(&event.room) else { return 0; };
+                let bytes = event.room.len().saturating_add(event.payload.logical_bytes());
+                let shared_reservation = |subscriber: &Subscriber| {
+                    let permit = u32::try_from(bytes).ok().and_then(|n| subscriber.bytes.clone().try_acquire_many_owned(n).ok());
+                    if permit.is_none() {
+                        index.metrics.byte_full.fetch_add(1, Ordering::Relaxed);
+                        subscriber.lagged.notify_one();
+                    }
+                    permit
+                };
                 if index.compact {
                     let shared = Arc::new(event);
                     for subscriber in members.values() {
-                        if subscriber.sender.is_full(&shared, Some(&shared), &index.metrics) {
+                        let Some(permit) = shared_reservation(subscriber) else { continue; };
+                        if subscriber.sender.is_full(&shared, Some(&shared), &index.metrics, permit) {
                             subscriber.lagged.notify_one();
                         }
                     }
                 } else {
                     for subscriber in members.values() {
-                        if subscriber.sender.is_full(&event, None, &index.metrics) {
+                        let Some(permit) = shared_reservation(subscriber) else { continue; };
+                        if subscriber.sender.is_full(&event, None, &index.metrics, permit) {
                             subscriber.lagged.notify_one();
                         }
                     }
@@ -316,7 +337,7 @@ fn new_queue(compact: bool) -> (Subscriber, QueueReceiver) {
         let (sender, receiver) = mpsc::channel(QUEUE_CAPACITY);
         (QueueSender::Owned(sender), QueueReceiver::Owned(receiver))
     };
-    (Subscriber { sender, lagged: Arc::new(Notify::new()) }, receiver)
+    (Subscriber { sender, lagged: Arc::new(Notify::new()), bytes: Arc::new(tokio::sync::Semaphore::new(QUEUE_BYTE_CAPACITY)) }, receiver)
 }
 
 impl Receiver {
@@ -555,7 +576,7 @@ mod tests {
             bus.publish(event("a"));
         }
         assert_eq!(bus.queue_metrics().unwrap(), QueueMetricsSnapshot {
-            enqueued: QUEUE_CAPACITY as u64, full: 1, closed: 0,
+            enqueued: QUEUE_CAPACITY as u64, full: 1, byte_full: 0, closed: 0,
             high_watermark: QUEUE_CAPACITY as u64, capacity: QUEUE_CAPACITY,
         });
         assert!(matches!(slow.recv().await, Err(ReceiveError::Lagged)));
