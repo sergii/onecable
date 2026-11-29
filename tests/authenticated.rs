@@ -153,3 +153,49 @@ async fn rpc_stall_queue_overflow_isolates_healthy_session() {
     healthy.close(None).await.unwrap();
     task.abort();
 }
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn nonreading_socket_isolated_under_sustained_publication() {
+    let (url, publisher, backend, task) = start().await;
+    let mut slow = connect(&url, "alice", "http://localhost").await.unwrap();
+    let mut healthy = connect(&url, "alice", "http://localhost").await.unwrap();
+    for (client, id) in [(&mut slow, "slow"), (&mut healthy, "healthy")] {
+        assert_eq!(recv(client).await["type"], "welcome");
+        send(client, json!({"command":"subscribe","identifier":id})).await;
+        assert_eq!(recv(client).await, json!({"type":"confirm_subscription","identifier":id}));
+    }
+
+    // Keep the slow socket open without polling it. Pace publications to avoid
+    // a synthetic instantaneous queue overflow; no backend RPC is stalled.
+    let payload = json!({"data":"x".repeat(12 * 1024)});
+    let mut sent = 0;
+    let mut healthy_deliveries = 0;
+    let started = tokio::time::Instant::now();
+    tokio::time::timeout(Duration::from_secs(20), async {
+        loop {
+            if publisher.publish("isolation:slow".into(), payload.clone()).unwrap() == 0 {
+                break;
+            }
+            sent += 1;
+            if sent % 32 == 0 {
+                assert_eq!(publisher.publish("isolation:healthy".into(), json!({"seq":healthy_deliveries})).unwrap(), 1);
+                assert_eq!(recv(&mut healthy).await, json!({"identifier":"healthy","message":{"seq":healthy_deliveries}}));
+                healthy_deliveries += 1;
+            }
+            tokio::time::sleep(Duration::from_millis(2)).await;
+        }
+    }).await.expect("nonreading session did not release its routing membership");
+    assert!(healthy_deliveries > 0);
+    assert_eq!(publisher.publish("isolation:healthy".into(), json!({"final":true})).unwrap(), 1);
+    assert_eq!(recv(&mut healthy).await, json!({"identifier":"healthy","message":{"final":true}}));
+    tokio::time::timeout(Duration::from_secs(12), async {
+        while backend.disconnects.load(Ordering::SeqCst) == 0 {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    }).await.expect("backend disconnect callback did not complete");
+    eprintln!("F01 nonreading socket: publications={sent} healthy_deliveries={healthy_deliveries} elapsed_ms={}", started.elapsed().as_millis());
+    drop(slow);
+    healthy.close(None).await.unwrap();
+    task.abort();
+}
