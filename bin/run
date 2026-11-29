@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT="$(cd -- "$(dirname -- "$0")/.." && pwd)"
+cd "$ROOT"
+export PATH="${CARGO_HOME:-$HOME/.cargo}/bin:$PATH"
+
+if [[ ! -f Cargo.lock ]]; then
+  echo "Run bin/setup first to resolve dependencies." >&2
+  exit 1
+fi
+if command -v rustup >/dev/null 2>&1; then
+  if ! rustup run stable cargo --version >/dev/null 2>&1; then
+    echo "Run bin/setup first to install the stable Rust toolchain." >&2
+    exit 1
+  fi
+  cargo_cmd=(rustup run stable cargo)
+elif command -v cargo >/dev/null 2>&1 && command -v rustc >/dev/null 2>&1; then
+  cargo_cmd=(cargo)
+else
+  echo "Run bin/setup first to install Rust." >&2
+  exit 1
+fi
+
+# Forward Cargo options (e.g. --release) and preserve environment variables.
+exec "${cargo_cmd[@]}" run --locked "$@"

@@ -1,0 +1,651 @@
+name: Rust CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - run: node --test lab/open-loop.test.mjs
+      - run: cargo test --locked --all-targets
+      - run: cargo clippy --locked --all-targets
+      - run: cargo fmt --all -- --check
+        continue-on-error: true
+
+  lab:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: bin/lab up
+      - run: bin/lab status
+      - run: bin/lab test 10
+      - if: always()
+        run: docker compose logs --no-color
+      - if: always()
+        run: bin/lab down
+
+  benchmark:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.pull_request.labels.*.name, 'benchmark-full')
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare release images
+        run: |
+          docker compose build onecable
+          docker compose --profile tools pull anycable runner
+      - name: Compare individual, shared and AnyCable (dense fan-out)
+        run: python3 lab/benchmark.py --suite serialization --counts 1000 --rooms 1 --repeats 3 --hold 6 --rounds 30 --payload-bytes 4096 --warmup
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-benchmark
+          path: benchmark-results/
+          if-no-files-found: warn
+      - if: always()
+        run: docker compose logs --no-color
+      - if: always()
+        run: docker compose down
+
+  scale:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.pull_request.labels.*.name, 'benchmark-full')
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare release images
+        run: |
+          docker compose build onecable
+          docker compose --profile tools pull anycable runner
+      - name: Dense fan-out at 10,000 subscribers
+        run: python3 lab/benchmark.py --suite scale --counts 10000 --rooms 1 --repeats 1 --hold 10 --rounds 20 --payload-bytes 1024 --batch-size 100 --warmup
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-dense-10k
+          path: benchmark-results/
+          if-no-files-found: warn
+      - if: always()
+        run: docker compose logs --no-color
+      - if: always()
+        run: docker compose down
+
+  soak:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.pull_request.labels.*.name, 'benchmark-full')
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare release images
+        run: |
+          docker compose build onecable
+          docker compose --profile tools pull anycable runner
+      - name: Paced 10k stability probe
+        run: python3 lab/benchmark.py --suite scale --counts 10000 --rooms 100 --repeats 1 --hold 10 --rounds 300 --payload-bytes 256 --batch-size 100 --interval-ms 500 --warmup
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-paced-10k
+          path: benchmark-results/
+          if-no-files-found: warn
+      - if: always()
+        run: docker compose logs --no-color
+      - if: always()
+        run: docker compose down
+
+  throughput:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.pull_request.labels.*.name, 'benchmark-full')
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        rate: [100, 300, 600]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare release images
+        run: |
+          docker compose build onecable
+          docker compose --profile tools pull anycable runner
+      - name: Fixed-rate 10k subscriber load
+        env:
+          RATE: ${{ matrix.rate }}
+        run: |
+          python3 lab/benchmark.py --suite scale --counts 10000 --rooms 100 --repeats 1 --hold 6 --rounds "$((RATE * 10))" --open-loop-rate "$RATE" --payload-bytes 256 --batch-size 100 --warmup
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-throughput-${{ matrix.rate }}
+          path: benchmark-results/
+          if-no-files-found: warn
+      - if: always()
+        run: docker compose logs --no-color
+      - if: always()
+        run: docker compose down
+
+  capacity:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.pull_request.labels.*.name, 'benchmark-full')
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        count: [25000, 50000]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare release images
+        run: |
+          docker compose build onecable
+          docker compose --profile tools pull anycable runner
+      - name: Sharded capacity probe
+        env:
+          COUNT: ${{ matrix.count }}
+        run: python3 lab/capacity.py --count "$COUNT" --per-shard 5000 --rooms 100 --hold 15 --memory 2g
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-capacity-${{ matrix.count }}
+          path: benchmark-results/
+          if-no-files-found: warn
+      - if: always()
+        run: docker compose logs --no-color
+      - if: always()
+        run: docker compose down
+
+  capacity-100k:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.pull_request.labels.*.name, 'benchmark-full')
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare release images
+        run: |
+          docker compose build onecable
+          docker compose --profile tools pull anycable runner
+      - name: 100k capacity with twenty independent receiver shards
+        run: python3 lab/capacity.py --count 100000 --per-shard 5000 --rooms 100 --hold 15 --memory 4g
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-capacity-100k
+          path: benchmark-results/
+          if-no-files-found: warn
+      - if: always()
+        run: docker compose down
+
+  split-throughput:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.pull_request.labels.*.name, 'benchmark-full')
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare release images
+        run: |
+          docker compose build onecable
+          docker compose --profile tools pull anycable runner
+      - name: 60k offered deliveries per second, independent publisher
+        run: python3 lab/capacity.py --count 10000 --per-shard 2500 --rooms 100 --hold 6 --memory 512m --rate 600 --duration 10
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-split-throughput-60k
+          path: benchmark-results/
+          if-no-files-found: warn
+      - if: always()
+        run: docker compose down
+
+  compact-router:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.pull_request.labels.*.name, 'benchmark-full')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare release images
+        run: |
+          docker compose build onecable
+          docker compose --profile tools pull runner
+      - name: Compare indexed queues at 10k dense fan-out
+        run: python3 lab/benchmark.py --suite compact --counts 10000 --rooms 1 --repeats 3 --hold 10 --rounds 20 --payload-bytes 1024 --batch-size 100 --warmup
+      - name: Compare indexed queues at 50k capacity
+        if: always()
+        run: |
+          python3 lab/capacity.py --count 50000 --per-shard 5000 --rooms 100 --hold 15 --memory 2g --engine onecable --routing indexed
+          python3 lab/capacity.py --count 50000 --per-shard 5000 --rooms 100 --hold 15 --memory 2g --engine onecable --routing indexed-compact
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-compact-router
+          path: benchmark-results/
+          if-no-files-found: warn
+      - if: always()
+        run: docker compose down
+
+  allocator:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.pull_request.labels.*.name, 'benchmark-full')
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    env:
+      LAB_BUILD_TARGET: allocator-lab
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build identical release binary with allocator libraries
+        run: |
+          docker compose build onecable
+          docker compose --profile tools pull runner
+      - name: Three rotated trials per allocator, 10k dense fan-out
+        run: python3 lab/benchmark.py --suite allocator --counts 10000 --rooms 1 --repeats 3 --hold 10 --rounds 20 --payload-bytes 1024 --batch-size 100 --warmup
+      - name: Compare 50k capacity and post-close memory
+        if: always()
+        run: |
+          failed=0
+          for allocator in glibc jemalloc mimalloc; do
+            python3 lab/capacity.py --count 50000 --per-shard 5000 --rooms 100 --hold 15 --memory 2g --engine onecable --routing indexed --allocator "$allocator" || failed=1
+          done
+          exit "$failed"
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-allocator
+          path: benchmark-results/
+          if-no-files-found: warn
+      - if: always()
+        run: docker compose logs --no-color
+      - if: always()
+        run: docker compose down
+
+  write-buffer:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.pull_request.labels.*.name, 'benchmark-full')
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare identical release image
+        run: |
+          docker compose build onecable
+          docker compose --profile tools pull runner
+      - name: Compare default, eager and 4 KiB write thresholds
+        run: python3 lab/benchmark.py --suite write-buffer --counts 10000 --rooms 1 --repeats 3 --hold 10 --rounds 20 --payload-bytes 1024 --batch-size 100 --warmup
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-write-buffer
+          path: benchmark-results/
+          if-no-files-found: warn
+      - if: always()
+        run: docker compose down
+
+  subscription-interning:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.pull_request.labels.*.name, 'benchmark-full')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare identical release image
+        run: |
+          docker compose build onecable
+          docker compose --profile tools pull runner
+      - name: Compare owned and interned subscription strings
+        run: python3 lab/benchmark.py --suite interning --counts 10000 --rooms 100 --repeats 3 --hold 10 --rounds 100 --payload-bytes 256 --batch-size 100 --warmup
+      - name: Compare 50k capacity
+        if: always()
+        run: |
+          failed=0
+          python3 lab/capacity.py --count 50000 --per-shard 5000 --rooms 100 --hold 15 --memory 2g --engine onecable || failed=1
+          python3 lab/capacity.py --count 50000 --per-shard 5000 --rooms 100 --hold 15 --memory 2g --engine onecable --intern-subscriptions || failed=1
+          exit "$failed"
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-subscription-interning
+          path: benchmark-results/
+          if-no-files-found: warn
+      - if: always()
+        run: docker compose down
+
+  lazy-queue:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.pull_request.labels.*.name, 'benchmark-full')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare identical release image
+        run: |
+          docker compose build onecable
+          docker compose --profile tools pull runner
+      - name: Compare eager and lazy queues at 50k sockets
+        run: |
+          failed=0
+          for active in 1000 5000; do
+            for routing in indexed indexed-lazy; do
+              python3 lab/capacity.py --count 50000 --per-shard 5000 --active-per-shard "$active" --rooms 100 --hold 15 --memory 2g --engine onecable --routing "$routing" || failed=1
+            done
+          done
+          exit "$failed"
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-lazy-queue
+          path: benchmark-results/
+          if-no-files-found: warn
+      - if: always()
+        run: docker compose down
+
+  small-registry:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.pull_request.labels.*.name, 'benchmark-full')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare identical release image
+        run: |
+          docker compose build onecable
+          docker compose --profile tools pull runner
+      - name: Compare per-connection registries at 10k
+        run: python3 lab/benchmark.py --suite small-registry --counts 10000 --rooms 100 --repeats 3 --hold 10 --rounds 100 --payload-bytes 256 --batch-size 100 --warmup
+      - name: Compare 50k capacity
+        if: always()
+        run: |
+          failed=0
+          for routing in indexed indexed-small-registry; do
+            python3 lab/capacity.py --count 50000 --per-shard 5000 --rooms 100 --hold 15 --memory 2g --engine onecable --routing "$routing" || failed=1
+          done
+          exit "$failed"
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-small-registry
+          path: benchmark-results/
+          if-no-files-found: warn
+      - if: always()
+        run: docker compose down
+
+  shared-heartbeat:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.pull_request.labels.*.name, 'benchmark-full')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare identical release image
+        run: |
+          docker compose build onecable
+          docker compose --profile tools pull runner
+      - name: Compare heartbeat encoding CPU with 50k sockets
+        run: |
+          failed=0
+          python3 lab/capacity.py --count 50000 --per-shard 5000 --rooms 100 --hold 30 --memory 2g --engine onecable || failed=1
+          python3 lab/capacity.py --count 50000 --per-shard 5000 --rooms 100 --hold 30 --memory 2g --engine onecable --shared-heartbeat || failed=1
+          exit "$failed"
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-shared-heartbeat
+          path: benchmark-results/
+          if-no-files-found: warn
+      - if: always()
+        run: docker compose down
+
+  profiles-10k:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.pull_request.labels.*.name, 'benchmark-full')
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare identical release image
+        run: |
+          docker compose build onecable
+          docker compose --profile tools pull runner
+      - name: Compare dense fan-out profiles
+        run: python3 lab/benchmark.py --suite profiles --counts 10000 --rooms 1 --repeats 3 --hold 10 --rounds 20 --payload-bytes 1024 --batch-size 100 --warmup
+      - name: Compare sparse fan-out profiles
+        if: success() || failure()
+        run: python3 lab/benchmark.py --suite profiles --counts 10000 --rooms 100 --repeats 3 --hold 10 --rounds 100 --payload-bytes 256 --batch-size 100 --warmup
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-profiles-10k
+          path: benchmark-results/
+          if-no-files-found: warn
+      - if: always()
+        run: docker compose down
+
+  profiles-capacity:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.pull_request.labels.*.name, 'benchmark-full')
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        count: [50000, 100000]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare identical release image
+        run: |
+          docker compose build onecable
+          docker compose --profile tools pull runner
+      - name: Standard vs compact vs combined low-memory profile
+        env:
+          COUNT: ${{ matrix.count }}
+        run: |
+          failed=0
+          for routing in indexed indexed-compact indexed-low-memory; do
+            python3 lab/capacity.py --count "$COUNT" --per-shard 5000 --rooms 100 --hold 15 --memory 4g --engine onecable --routing "$routing" || failed=1
+          done
+          exit "$failed"
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-profiles-capacity-${{ matrix.count }}
+          path: benchmark-results/
+          if-no-files-found: warn
+      - if: always()
+        run: docker compose down
+
+  grpc-adapter:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install protobuf compiler
+        run: sudo apt-get update && sudo apt-get install -y protobuf-compiler
+      - name: Test RPC adapter with locked dependencies
+        run: cargo test --locked --manifest-path crates/onecable-grpc/Cargo.toml
+      - name: Record resolved lockfile for review
+        if: always()
+        run: |
+          if [ -f crates/onecable-grpc/Cargo.lock ]; then
+            echo GRPC_LOCKFILE_BEGIN
+            cat crates/onecable-grpc/Cargo.lock
+            echo GRPC_LOCKFILE_END
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: grpc-adapter-lockfile
+          path: crates/onecable-grpc/Cargo.lock
+          if-no-files-found: warn
+
+  rails-rpc:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 25
+    env:
+      ONECABLE_RAILS_RPC_URL: http://127.0.0.1:50051
+      REFERENCE_EVENTS_PATH: ${{ github.workspace }}/examples/rails-reference/tmp/reference-events.jsonl
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '3.3.6'
+      - name: Install protobuf compiler
+        run: sudo apt-get update && sudo apt-get install -y protobuf-compiler
+      - name: Install locked fixture gems
+        working-directory: examples/rails-reference
+        run: |
+          BUNDLE_FROZEN=true bundle install
+      - name: Start real Rails RPC server
+        run: |
+          mkdir -p examples/rails-reference/tmp
+          examples/rails-reference/bin/rpc > examples/rails-reference/tmp/rpc.log 2>&1 &
+          for attempt in $(seq 1 60); do
+            if (echo > /dev/tcp/127.0.0.1/50051) 2>/dev/null; then exit 0; fi
+            sleep 1
+          done
+          cat examples/rails-reference/tmp/rpc.log
+          exit 1
+      - name: Run Rust adapter against real Rails callbacks
+        run: |
+          cargo test --locked --manifest-path crates/onecable-grpc/Cargo.toml --test rails_reference -- --ignored --test-threads=1
+      - name: Run full WebSocket to Rails conformance
+        if: success() || failure()
+        run: cargo test --locked --manifest-path crates/onecable-grpc/Cargo.toml --test rails_websocket -- --ignored --test-threads=1
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.16.0'
+      - name: Test official Action Cable client in Node.js
+        if: success()
+        run: |
+          export ACTION_CABLE_JS="$(cd examples/rails-reference && bundle show actioncable)/app/assets/javascripts/action_cable.js"
+          test -f "$ACTION_CABLE_JS"
+          export ONECABLE_ALLOWED_ORIGIN=http://localhost:8082
+          export ONECABLE_CABLE_URL=http://localhost:8082/cable
+          cargo build --locked --manifest-path crates/onecable-grpc/Cargo.toml
+          crates/onecable-grpc/target/debug/onecable-grpc > examples/rails-reference/tmp/websocket.log 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          ready=0
+          for attempt in $(seq 1 30); do
+            if curl -fsS http://localhost:8082/healthz >/dev/null; then ready=1; break; fi
+            sleep 1
+          done
+          test "$ready" = 1
+          timeout 60s node examples/rails-reference/test/action_cable.mjs
+      - name: Record fixture evidence
+        if: always()
+        run: |
+          for path in examples/rails-reference/tmp/rpc.log examples/rails-reference/tmp/reference-events.jsonl; do
+            if [ -f "$path" ]; then cat "$path"; fi
+          done
+          if [ -f examples/rails-reference/Gemfile.lock ]; then
+            echo RAILS_LOCKFILE_BEGIN
+            cat examples/rails-reference/Gemfile.lock
+            echo RAILS_LOCKFILE_END
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: rails-rpc-evidence
+          path: |
+            examples/rails-reference/Gemfile.lock
+            examples/rails-reference/tmp/
+          if-no-files-found: warn
+
+  rails-broker:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        broker: [redis:7.4-alpine, valkey/valkey:8-alpine]
+    services:
+      broker:
+        image: ${{ matrix.broker }}
+        ports:
+          - 6379:6379
+    env:
+      ONECABLE_RAILS_RPC_URL: http://127.0.0.1:50051
+      ANYCABLE_REDIS_URL: redis://127.0.0.1:6379
+      ANYCABLE_REDIS_CHANNEL: __anycable__
+      REFERENCE_EVENTS_PATH: ${{ github.workspace }}/examples/rails-reference/tmp/reference-events.jsonl
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '3.3.6'
+      - name: Install protobuf compiler
+        run: sudo apt-get update && sudo apt-get install -y protobuf-compiler
+      - name: Install locked fixture gems
+        working-directory: examples/rails-reference
+        run: BUNDLE_FROZEN=true bundle install
+      - name: Set shared local Turbo fixture key
+        run: echo "REFERENCE_SECRET_KEY_BASE=$(ruby -rsecurerandom -e 'puts SecureRandom.hex(64)')" >> "$GITHUB_ENV"
+      - name: Start real Rails RPC server
+        run: |
+          mkdir -p examples/rails-reference/tmp
+          examples/rails-reference/bin/rpc > examples/rails-reference/tmp/rpc.log 2>&1 &
+          for attempt in $(seq 1 60); do
+            if (echo > /dev/tcp/127.0.0.1/50051) 2>/dev/null; then exit 0; fi
+            sleep 1
+          done
+          cat examples/rails-reference/tmp/rpc.log
+          exit 1
+      - name: Real Rails broadcast to authenticated WebSockets
+        run: cargo test --locked --manifest-path crates/onecable-grpc/Cargo.toml --test rails_broker -- --ignored --test-threads=1
+      - name: Real Turbo signed-stream and broadcast conformance
+        if: success()
+        run: cargo test --locked --manifest-path crates/onecable-grpc/Cargo.toml --test rails_turbo -- --ignored --test-threads=1
+      - name: Record fixture evidence
+        if: always()
+        run: |
+          for path in examples/rails-reference/tmp/rpc.log examples/rails-reference/tmp/reference-events.jsonl; do
+            if [ -f "$path" ]; then cat "$path"; fi
+          done
+          if [ -f examples/rails-reference/Gemfile.lock ]; then
+            echo RAILS_LOCKFILE_BEGIN
+            cat examples/rails-reference/Gemfile.lock
+            echo RAILS_LOCKFILE_END
+          fi
+          if [ -f crates/onecable-grpc/Cargo.lock ]; then
+            echo GRPC_LOCKFILE_BEGIN
+            cat crates/onecable-grpc/Cargo.lock
+            echo GRPC_LOCKFILE_END
+          fi
+
+  rails-comparative-benchmark:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '3.3.6'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.16.0'
+      - name: Install protobuf compiler
+        run: sudo apt-get update && sudo apt-get install -y protobuf-compiler
+      - name: Install locked Rails fixture
+        working-directory: examples/rails-reference
+        run: BUNDLE_FROZEN=true bundle install
+      - name: Prepare release engine and pinned comparison images
+        run: |
+          cargo build --release --locked --manifest-path crates/onecable-grpc/Cargo.toml
+          docker pull redis:7.4-alpine
+          docker pull anycable/anycable-go:1.6
+          docker image inspect redis:7.4-alpine anycable/anycable-go:1.6 --format '{{.RepoDigests}}'
+      - name: Compare real authenticated Rails workloads
+        run: python3 lab/rails-comparison.py --counts 100 --rounds 20 --hold 6 --repeats 1
+      - name: Repeat 1k workload with rotated engine order
+        if: success() && (github.event_name == 'workflow_dispatch' || contains(github.event.pull_request.labels.*.name, 'rails-benchmark-full'))
+        run: python3 lab/rails-comparison.py --counts 1000 --rounds 20 --hold 6 --repeats 3
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: real-rails-comparison
+          path: benchmark-results/rails/
+          if-no-files-found: warn

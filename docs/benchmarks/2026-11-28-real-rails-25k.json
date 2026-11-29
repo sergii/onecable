@@ -1,0 +1,587 @@
+{
+  "run_id": 46150202206,
+  "job_id": 140994958896,
+  "commit": "9b014ddba2c23354cfff6418831faad2e20fc150",
+  "rows": [
+    {
+      "count": 25000,
+      "connections": 25001,
+      "rounds": 20,
+      "deliveries": 500000,
+      "connect_ms": 63108.420494,
+      "action_ms": 22570.818678000003,
+      "action_p50_ms": 0.6174959999916609,
+      "action_p99_ms": 3.920669999992242,
+      "publish_ms": 39387.782701000004,
+      "p50_ms": 1141.9527570000064,
+      "p95_ms": 2044.3187469999975,
+      "p99_ms": 2209.203038000007,
+      "observed_deliveries_per_second": 12694.291623257728,
+      "publisher_rss_kib": 69984,
+      "publisher_cpu_seconds": 0.011243000000000003,
+      "invalid": 0,
+      "duplicates": 0,
+      "closed": 0,
+      "engine": "native",
+      "repeat": 0,
+      "components": {
+        "broker": {
+          "hold_rss_bytes": 9175040,
+          "peak_sampled_rss_bytes": 9175040,
+          "publish_cpu_seconds": 0.15000000000000002
+        },
+        "rails_transport": {
+          "hold_rss_bytes": 1086640128,
+          "peak_sampled_rss_bytes": 1166647296,
+          "publish_cpu_seconds": 39.33
+        },
+        "publisher": {
+          "hold_rss_bytes": 71290880,
+          "peak_sampled_rss_bytes": 71421952,
+          "publish_cpu_seconds": 0.010000000000000009
+        }
+      },
+      "total_hold_rss_bytes": 1095815168,
+      "total_publish_cpu_seconds": 39.48,
+      "full_hold_rss_bytes": 1167106048,
+      "full_publish_cpu_seconds": 39.489999999999995,
+      "server_cores": [
+        0,
+        1
+      ],
+      "client_cores": [
+        2,
+        3
+      ],
+      "nofile_required": 51024,
+      "redis_image": "redis@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe",
+      "anycable_image": "anycable/anycable-go@sha256:97157c28dd8aacba3d597db67a162d5a325d4831f7e2bedd2cb38022318375cd"
+    },
+    {
+      "count": 25000,
+      "connections": 25001,
+      "rounds": 20,
+      "deliveries": 500000,
+      "connect_ms": 65815.19657599999,
+      "action_ms": 33546.954904,
+      "action_p50_ms": 7.318260999993072,
+      "action_p99_ms": 10.303448999999091,
+      "publish_ms": 7246.714701000004,
+      "p50_ms": 183.60012400000414,
+      "p95_ms": 333.3642710000131,
+      "p99_ms": 349.4273070000054,
+      "observed_deliveries_per_second": 68996.78276709346,
+      "publisher_rss_kib": 81504,
+      "publisher_cpu_seconds": 0.019872999999999807,
+      "invalid": 0,
+      "duplicates": 0,
+      "closed": 0,
+      "engine": "anycable",
+      "repeat": 0,
+      "components": {
+        "broker": {
+          "hold_rss_bytes": 9437184,
+          "peak_sampled_rss_bytes": 9437184,
+          "publish_cpu_seconds": 0.02999999999999997
+        },
+        "rails_rpc": {
+          "hold_rss_bytes": 103653376,
+          "peak_sampled_rss_bytes": 103653376,
+          "publish_cpu_seconds": 0.010000000000005116
+        },
+        "transport": {
+          "hold_rss_bytes": 812380160,
+          "peak_sampled_rss_bytes": 831254528,
+          "publish_cpu_seconds": 10.379999999999995
+        },
+        "publisher": {
+          "hold_rss_bytes": 82972672,
+          "peak_sampled_rss_bytes": 83234816,
+          "publish_cpu_seconds": 0.010000000000000009
+        }
+      },
+      "total_hold_rss_bytes": 925470720,
+      "total_publish_cpu_seconds": 10.42,
+      "full_hold_rss_bytes": 1008443392,
+      "full_publish_cpu_seconds": 10.43,
+      "server_cores": [
+        0,
+        1
+      ],
+      "client_cores": [
+        2,
+        3
+      ],
+      "nofile_required": 51024,
+      "redis_image": "redis@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe",
+      "anycable_image": "anycable/anycable-go@sha256:97157c28dd8aacba3d597db67a162d5a325d4831f7e2bedd2cb38022318375cd"
+    },
+    {
+      "count": 25000,
+      "connections": 25001,
+      "rounds": 20,
+      "deliveries": 500000,
+      "connect_ms": 62837.352663,
+      "action_ms": 32812.50751999999,
+      "action_p50_ms": 6.808976000000257,
+      "action_p99_ms": 8.843082999999751,
+      "publish_ms": 6995.553967,
+      "p50_ms": 168.66059700000915,
+      "p95_ms": 321.19138800000655,
+      "p99_ms": 340.585711000007,
+      "observed_deliveries_per_second": 71473.96794573253,
+      "publisher_rss_kib": 81868,
+      "publisher_cpu_seconds": 0.014191000000000065,
+      "invalid": 0,
+      "duplicates": 0,
+      "closed": 0,
+      "engine": "onecable",
+      "repeat": 0,
+      "components": {
+        "broker": {
+          "hold_rss_bytes": 9437184,
+          "peak_sampled_rss_bytes": 9437184,
+          "publish_cpu_seconds": 0.040000000000000036
+        },
+        "rails_rpc": {
+          "hold_rss_bytes": 104988672,
+          "peak_sampled_rss_bytes": 105906176,
+          "publish_cpu_seconds": 0
+        },
+        "transport": {
+          "hold_rss_bytes": 346718208,
+          "peak_sampled_rss_bytes": 390627328,
+          "publish_cpu_seconds": 9.969999999999999
+        },
+        "publisher": {
+          "hold_rss_bytes": 83312640,
+          "peak_sampled_rss_bytes": 83705856,
+          "publish_cpu_seconds": 0.020000000000000018
+        }
+      },
+      "total_hold_rss_bytes": 461144064,
+      "total_publish_cpu_seconds": 10.009999999999998,
+      "full_hold_rss_bytes": 544456704,
+      "full_publish_cpu_seconds": 10.029999999999998,
+      "server_cores": [
+        0,
+        1
+      ],
+      "client_cores": [
+        2,
+        3
+      ],
+      "nofile_required": 51024,
+      "redis_image": "redis@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe",
+      "anycable_image": "anycable/anycable-go@sha256:97157c28dd8aacba3d597db67a162d5a325d4831f7e2bedd2cb38022318375cd"
+    },
+    {
+      "count": 25000,
+      "connections": 25001,
+      "rounds": 20,
+      "deliveries": 500000,
+      "connect_ms": 65867.413994,
+      "action_ms": 33383.220967,
+      "action_p50_ms": 7.38432900000771,
+      "action_p99_ms": 10.158565999998245,
+      "publish_ms": 7140.213115000006,
+      "p50_ms": 180.63553099999262,
+      "p95_ms": 328.90877400001045,
+      "p99_ms": 344.16560500000196,
+      "observed_deliveries_per_second": 70025.92106804358,
+      "publisher_rss_kib": 82236,
+      "publisher_cpu_seconds": 0.019896999999999943,
+      "invalid": 0,
+      "duplicates": 0,
+      "closed": 0,
+      "engine": "anycable",
+      "repeat": 1,
+      "components": {
+        "broker": {
+          "hold_rss_bytes": 9437184,
+          "peak_sampled_rss_bytes": 9437184,
+          "publish_cpu_seconds": 0.020000000000000018
+        },
+        "rails_rpc": {
+          "hold_rss_bytes": 104423424,
+          "peak_sampled_rss_bytes": 104554496,
+          "publish_cpu_seconds": 0
+        },
+        "transport": {
+          "hold_rss_bytes": 824393728,
+          "peak_sampled_rss_bytes": 824655872,
+          "publish_cpu_seconds": 10.350000000000001
+        },
+        "publisher": {
+          "hold_rss_bytes": 83820544,
+          "peak_sampled_rss_bytes": 84082688,
+          "publish_cpu_seconds": 0.030000000000000027
+        }
+      },
+      "total_hold_rss_bytes": 938254336,
+      "total_publish_cpu_seconds": 10.370000000000001,
+      "full_hold_rss_bytes": 1022074880,
+      "full_publish_cpu_seconds": 10.4,
+      "server_cores": [
+        0,
+        1
+      ],
+      "client_cores": [
+        2,
+        3
+      ],
+      "nofile_required": 51024,
+      "redis_image": "redis@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe",
+      "anycable_image": "anycable/anycable-go@sha256:97157c28dd8aacba3d597db67a162d5a325d4831f7e2bedd2cb38022318375cd"
+    },
+    {
+      "count": 25000,
+      "connections": 25001,
+      "rounds": 20,
+      "deliveries": 500000,
+      "connect_ms": 63274.646886,
+      "action_ms": 32893.709571,
+      "action_p50_ms": 6.900771000000532,
+      "action_p99_ms": 8.914579000003869,
+      "publish_ms": 6906.756757999989,
+      "p50_ms": 167.26682500001334,
+      "p95_ms": 316.9628369999991,
+      "p99_ms": 332.51483200000075,
+      "observed_deliveries_per_second": 72392.87809301491,
+      "publisher_rss_kib": 81676,
+      "publisher_cpu_seconds": 0.020484999999999864,
+      "invalid": 0,
+      "duplicates": 0,
+      "closed": 0,
+      "engine": "onecable",
+      "repeat": 1,
+      "components": {
+        "broker": {
+          "hold_rss_bytes": 9306112,
+          "peak_sampled_rss_bytes": 9306112,
+          "publish_cpu_seconds": 0.030000000000000027
+        },
+        "rails_rpc": {
+          "hold_rss_bytes": 105205760,
+          "peak_sampled_rss_bytes": 105730048,
+          "publish_cpu_seconds": 0
+        },
+        "transport": {
+          "hold_rss_bytes": 346697728,
+          "peak_sampled_rss_bytes": 391000064,
+          "publish_cpu_seconds": 9.809999999999999
+        },
+        "publisher": {
+          "hold_rss_bytes": 83079168,
+          "peak_sampled_rss_bytes": 83341312,
+          "publish_cpu_seconds": 0.020000000000000018
+        }
+      },
+      "total_hold_rss_bytes": 461209600,
+      "total_publish_cpu_seconds": 9.839999999999998,
+      "full_hold_rss_bytes": 544288768,
+      "full_publish_cpu_seconds": 9.859999999999998,
+      "server_cores": [
+        0,
+        1
+      ],
+      "client_cores": [
+        2,
+        3
+      ],
+      "nofile_required": 51024,
+      "redis_image": "redis@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe",
+      "anycable_image": "anycable/anycable-go@sha256:97157c28dd8aacba3d597db67a162d5a325d4831f7e2bedd2cb38022318375cd"
+    },
+    {
+      "count": 25000,
+      "connections": 25001,
+      "rounds": 20,
+      "deliveries": 500000,
+      "connect_ms": 62703.260418,
+      "action_ms": 22591.499994000005,
+      "action_p50_ms": 0.6277010000048904,
+      "action_p99_ms": 4.581918999989284,
+      "publish_ms": 39895.971515,
+      "p50_ms": 1133.667558000001,
+      "p95_ms": 2071.213699999993,
+      "p99_ms": 2561.8772010000102,
+      "observed_deliveries_per_second": 12532.593668310874,
+      "publisher_rss_kib": 68948,
+      "publisher_cpu_seconds": 0.011924999999999963,
+      "invalid": 0,
+      "duplicates": 0,
+      "closed": 0,
+      "engine": "native",
+      "repeat": 1,
+      "components": {
+        "broker": {
+          "hold_rss_bytes": 9175040,
+          "peak_sampled_rss_bytes": 9175040,
+          "publish_cpu_seconds": 0.14999999999999997
+        },
+        "rails_transport": {
+          "hold_rss_bytes": 1039699968,
+          "peak_sampled_rss_bytes": 1114869760,
+          "publish_cpu_seconds": 39.86
+        },
+        "publisher": {
+          "hold_rss_bytes": 69992448,
+          "peak_sampled_rss_bytes": 70385664,
+          "publish_cpu_seconds": 0.020000000000000018
+        }
+      },
+      "total_hold_rss_bytes": 1048875008,
+      "total_publish_cpu_seconds": 40.01,
+      "full_hold_rss_bytes": 1118867456,
+      "full_publish_cpu_seconds": 40.03,
+      "server_cores": [
+        0,
+        1
+      ],
+      "client_cores": [
+        2,
+        3
+      ],
+      "nofile_required": 51024,
+      "redis_image": "redis@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe",
+      "anycable_image": "anycable/anycable-go@sha256:97157c28dd8aacba3d597db67a162d5a325d4831f7e2bedd2cb38022318375cd"
+    },
+    {
+      "count": 25000,
+      "connections": 25001,
+      "rounds": 20,
+      "deliveries": 500000,
+      "connect_ms": 63370.553963000006,
+      "action_ms": 32914.97784600001,
+      "action_p50_ms": 6.860119000004488,
+      "action_p99_ms": 8.94243799999822,
+      "publish_ms": 6868.506208999999,
+      "p50_ms": 167.26634899999772,
+      "p95_ms": 315.453308000011,
+      "p99_ms": 331.38762300000235,
+      "observed_deliveries_per_second": 72796.03232284127,
+      "publisher_rss_kib": 81644,
+      "publisher_cpu_seconds": 0.02034999999999998,
+      "invalid": 0,
+      "duplicates": 0,
+      "closed": 0,
+      "engine": "onecable",
+      "repeat": 2,
+      "components": {
+        "broker": {
+          "hold_rss_bytes": 9306112,
+          "peak_sampled_rss_bytes": 9306112,
+          "publish_cpu_seconds": 0.020000000000000018
+        },
+        "rails_rpc": {
+          "hold_rss_bytes": 105177088,
+          "peak_sampled_rss_bytes": 105701376,
+          "publish_cpu_seconds": 0
+        },
+        "transport": {
+          "hold_rss_bytes": 346734592,
+          "peak_sampled_rss_bytes": 378978304,
+          "publish_cpu_seconds": 9.799999999999997
+        },
+        "publisher": {
+          "hold_rss_bytes": 83095552,
+          "peak_sampled_rss_bytes": 83357696,
+          "publish_cpu_seconds": 0.030000000000000027
+        }
+      },
+      "total_hold_rss_bytes": 461217792,
+      "total_publish_cpu_seconds": 9.819999999999997,
+      "full_hold_rss_bytes": 544313344,
+      "full_publish_cpu_seconds": 9.849999999999996,
+      "server_cores": [
+        0,
+        1
+      ],
+      "client_cores": [
+        2,
+        3
+      ],
+      "nofile_required": 51024,
+      "redis_image": "redis@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe",
+      "anycable_image": "anycable/anycable-go@sha256:97157c28dd8aacba3d597db67a162d5a325d4831f7e2bedd2cb38022318375cd"
+    },
+    {
+      "count": 25000,
+      "connections": 25001,
+      "rounds": 20,
+      "deliveries": 500000,
+      "connect_ms": 62921.72683,
+      "action_ms": 22447.965154000005,
+      "action_p50_ms": 0.6270900000090478,
+      "action_p99_ms": 4.025523000003886,
+      "publish_ms": 39581.48659100001,
+      "p50_ms": 1095.8316170000035,
+      "p95_ms": 1898.53785600001,
+      "p99_ms": 2106.5151320000004,
+      "observed_deliveries_per_second": 12632.168295409334,
+      "publisher_rss_kib": 70252,
+      "publisher_cpu_seconds": 0.012016999999999944,
+      "invalid": 0,
+      "duplicates": 0,
+      "closed": 0,
+      "engine": "native",
+      "repeat": 2,
+      "components": {
+        "broker": {
+          "hold_rss_bytes": 9437184,
+          "peak_sampled_rss_bytes": 9437184,
+          "publish_cpu_seconds": 0.14
+        },
+        "rails_transport": {
+          "hold_rss_bytes": 1064738816,
+          "peak_sampled_rss_bytes": 1122557952,
+          "publish_cpu_seconds": 39.290000000000006
+        },
+        "publisher": {
+          "hold_rss_bytes": 71409664,
+          "peak_sampled_rss_bytes": 71671808,
+          "publish_cpu_seconds": 0.010000000000000009
+        }
+      },
+      "total_hold_rss_bytes": 1074176000,
+      "total_publish_cpu_seconds": 39.43000000000001,
+      "full_hold_rss_bytes": 1145585664,
+      "full_publish_cpu_seconds": 39.440000000000005,
+      "server_cores": [
+        0,
+        1
+      ],
+      "client_cores": [
+        2,
+        3
+      ],
+      "nofile_required": 51024,
+      "redis_image": "redis@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe",
+      "anycable_image": "anycable/anycable-go@sha256:97157c28dd8aacba3d597db67a162d5a325d4831f7e2bedd2cb38022318375cd"
+    },
+    {
+      "count": 25000,
+      "connections": 25001,
+      "rounds": 20,
+      "deliveries": 500000,
+      "connect_ms": 66018.713244,
+      "action_ms": 33528.296283,
+      "action_p50_ms": 7.302150999996229,
+      "action_p99_ms": 10.442113999990397,
+      "publish_ms": 7175.545850999988,
+      "p50_ms": 181.56208800000604,
+      "p95_ms": 331.2345340000029,
+      "p99_ms": 346.57347600000503,
+      "observed_deliveries_per_second": 69681.1100343425,
+      "publisher_rss_kib": 82224,
+      "publisher_cpu_seconds": 0.02013700000000007,
+      "invalid": 0,
+      "duplicates": 0,
+      "closed": 0,
+      "engine": "anycable",
+      "repeat": 2,
+      "components": {
+        "broker": {
+          "hold_rss_bytes": 9175040,
+          "peak_sampled_rss_bytes": 9175040,
+          "publish_cpu_seconds": 0.03999999999999998
+        },
+        "rails_rpc": {
+          "hold_rss_bytes": 103682048,
+          "peak_sampled_rss_bytes": 103682048,
+          "publish_cpu_seconds": 0
+        },
+        "transport": {
+          "hold_rss_bytes": 815566848,
+          "peak_sampled_rss_bytes": 822251520,
+          "publish_cpu_seconds": 10.389999999999993
+        },
+        "publisher": {
+          "hold_rss_bytes": 83845120,
+          "peak_sampled_rss_bytes": 83976192,
+          "publish_cpu_seconds": 0.020000000000000018
+        }
+      },
+      "total_hold_rss_bytes": 928423936,
+      "total_publish_cpu_seconds": 10.429999999999993,
+      "full_hold_rss_bytes": 1012269056,
+      "full_publish_cpu_seconds": 10.449999999999992,
+      "server_cores": [
+        0,
+        1
+      ],
+      "client_cores": [
+        2,
+        3
+      ],
+      "nofile_required": 51024,
+      "redis_image": "redis@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe",
+      "anycable_image": "anycable/anycable-go@sha256:97157c28dd8aacba3d597db67a162d5a325d4831f7e2bedd2cb38022318375cd"
+    }
+  ],
+  "medians_25000": {
+    "native": {
+      "connect_ms": 62921.72683,
+      "action_ms": 22570.818678000003,
+      "action_p50_ms": 0.6270900000090478,
+      "action_p99_ms": 4.025523000003886,
+      "publish_ms": 39581.48659100001,
+      "p50_ms": 1133.667558000001,
+      "p95_ms": 2044.3187469999975,
+      "p99_ms": 2209.203038000007,
+      "observed_deliveries_per_second": 12632.168295409334,
+      "total_hold_rss_bytes": 1074176000,
+      "full_hold_rss_bytes": 1145585664,
+      "total_publish_cpu_seconds": 39.48,
+      "full_publish_cpu_seconds": 39.489999999999995,
+      "components": {
+        "broker": 9175040,
+        "rails_transport": 1064738816,
+        "publisher": 71290880
+      }
+    },
+    "anycable": {
+      "connect_ms": 65867.413994,
+      "action_ms": 33528.296283,
+      "action_p50_ms": 7.318260999993072,
+      "action_p99_ms": 10.303448999999091,
+      "publish_ms": 7175.545850999988,
+      "p50_ms": 181.56208800000604,
+      "p95_ms": 331.2345340000029,
+      "p99_ms": 346.57347600000503,
+      "observed_deliveries_per_second": 69681.1100343425,
+      "total_hold_rss_bytes": 928423936,
+      "full_hold_rss_bytes": 1012269056,
+      "total_publish_cpu_seconds": 10.42,
+      "full_publish_cpu_seconds": 10.43,
+      "components": {
+        "broker": 9437184,
+        "rails_rpc": 103682048,
+        "transport": 815566848,
+        "publisher": 83820544
+      }
+    },
+    "onecable": {
+      "connect_ms": 63274.646886,
+      "action_ms": 32893.709571,
+      "action_p50_ms": 6.860119000004488,
+      "action_p99_ms": 8.914579000003869,
+      "publish_ms": 6906.756757999989,
+      "p50_ms": 167.26682500001334,
+      "p95_ms": 316.9628369999991,
+      "p99_ms": 332.51483200000075,
+      "observed_deliveries_per_second": 72392.87809301491,
+      "total_hold_rss_bytes": 461209600,
+      "full_hold_rss_bytes": 544313344,
+      "total_publish_cpu_seconds": 9.839999999999998,
+      "full_publish_cpu_seconds": 9.859999999999998,
+      "components": {
+        "broker": 9306112,
+        "rails_rpc": 105177088,
+        "transport": 346718208,
+        "publisher": 83095552
+      }
+    }
+  }
+}

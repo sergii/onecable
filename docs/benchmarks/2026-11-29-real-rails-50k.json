@@ -1,0 +1,375 @@
+{
+  "run_id": 46197762752,
+  "job_id": 141143518836,
+  "commit": "954705e489c00eaf5afee90b2edd043a8fd0215c",
+  "rows": [
+    {
+      "harness": "sharded-v1",
+      "count": 1000,
+      "connections": 1002,
+      "shards": 2,
+      "shard_size": 500,
+      "rounds": 20,
+      "deliveries": 20000,
+      "connect_ms": 3361.3143329999875,
+      "action_ms": 718.6811239999952,
+      "action_p50_ms": 0.92561299999943,
+      "action_p99_ms": 8.235351000039373,
+      "publish_ms": 1910.5119529999793,
+      "delivery_barrier_ms": 1802.5710170000093,
+      "p50_ms": 46.73076199996285,
+      "p95_ms": 83.69601299997885,
+      "p99_ms": 92.85587000002852,
+      "observed_deliveries_per_second": 10468.398257647654,
+      "publisher_rss_kib": 70212,
+      "publisher_cpu_seconds": 0.013892000000000015,
+      "invalid": 0,
+      "duplicates": 0,
+      "closed": 0,
+      "engine": "native",
+      "repeat": 0,
+      "components": {
+        "broker": {
+          "hold_rss_bytes": 9175040,
+          "peak_sampled_rss_bytes": 9175040,
+          "publish_cpu_seconds": 0.020000000000000004
+        },
+        "rails_transport": {
+          "hold_rss_bytes": 131760128,
+          "peak_sampled_rss_bytes": 143556608,
+          "publish_cpu_seconds": 1.7400000000000002
+        },
+        "publisher": {
+          "hold_rss_bytes": 71409664,
+          "peak_sampled_rss_bytes": 71671808,
+          "publish_cpu_seconds": 0.010000000000000009
+        }
+      },
+      "total_hold_rss_bytes": 140935168,
+      "total_publish_cpu_seconds": 1.7600000000000002,
+      "full_hold_rss_bytes": 212344832,
+      "full_publish_cpu_seconds": 1.7700000000000002,
+      "server_cores": [
+        0,
+        1
+      ],
+      "client_cores": [
+        2,
+        3
+      ],
+      "nofile_required": 3024,
+      "redis_image": "redis@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe",
+      "anycable_image": "anycable/anycable-go@sha256:97157c28dd8aacba3d597db67a162d5a325d4831f7e2bedd2cb38022318375cd"
+    },
+    {
+      "harness": "sharded-v1",
+      "count": 1000,
+      "connections": 1002,
+      "shards": 2,
+      "shard_size": 500,
+      "rounds": 20,
+      "deliveries": 20000,
+      "connect_ms": 3540.4312689999933,
+      "action_ms": 1877.9013830000185,
+      "action_p50_ms": 9.19539900001837,
+      "action_p99_ms": 13.81088100001216,
+      "publish_ms": 419.15695000003325,
+      "delivery_barrier_ms": 314.87939100002404,
+      "p50_ms": 6.774679999973159,
+      "p95_ms": 13.401171000034083,
+      "p99_ms": 16.36087500001304,
+      "observed_deliveries_per_second": 47714.82376708394,
+      "publisher_rss_kib": 82252,
+      "publisher_cpu_seconds": 0.01915599999999995,
+      "invalid": 0,
+      "duplicates": 0,
+      "closed": 0,
+      "engine": "anycable",
+      "repeat": 0,
+      "components": {
+        "broker": {
+          "hold_rss_bytes": 9306112,
+          "peak_sampled_rss_bytes": 9306112,
+          "publish_cpu_seconds": 0
+        },
+        "rails_rpc": {
+          "hold_rss_bytes": 101097472,
+          "peak_sampled_rss_bytes": 101097472,
+          "publish_cpu_seconds": 0
+        },
+        "transport": {
+          "hold_rss_bytes": 66191360,
+          "peak_sampled_rss_bytes": 66584576,
+          "publish_cpu_seconds": 0.34999999999999987
+        },
+        "publisher": {
+          "hold_rss_bytes": 83857408,
+          "peak_sampled_rss_bytes": 83988480,
+          "publish_cpu_seconds": 0.020000000000000018
+        }
+      },
+      "total_hold_rss_bytes": 176594944,
+      "total_publish_cpu_seconds": 0.34999999999999987,
+      "full_hold_rss_bytes": 260452352,
+      "full_publish_cpu_seconds": 0.3699999999999999,
+      "server_cores": [
+        0,
+        1
+      ],
+      "client_cores": [
+        2,
+        3
+      ],
+      "nofile_required": 3024,
+      "redis_image": "redis@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe",
+      "anycable_image": "anycable/anycable-go@sha256:97157c28dd8aacba3d597db67a162d5a325d4831f7e2bedd2cb38022318375cd"
+    },
+    {
+      "harness": "sharded-v1",
+      "count": 1000,
+      "connections": 1002,
+      "shards": 2,
+      "shard_size": 500,
+      "rounds": 20,
+      "deliveries": 20000,
+      "connect_ms": 3428.9497340000235,
+      "action_ms": 1538.4566159999813,
+      "action_p50_ms": 8.475542999978643,
+      "action_p99_ms": 10.761990000028163,
+      "publish_ms": 459.2575820000493,
+      "delivery_barrier_ms": 351.60944600001676,
+      "p50_ms": 7.679110999975819,
+      "p95_ms": 15.412284999969415,
+      "p99_ms": 25.54901299998164,
+      "observed_deliveries_per_second": 43548.5461402744,
+      "publisher_rss_kib": 82260,
+      "publisher_cpu_seconds": 0.02213200000000004,
+      "invalid": 0,
+      "duplicates": 0,
+      "closed": 0,
+      "engine": "onecable",
+      "repeat": 0,
+      "components": {
+        "broker": {
+          "hold_rss_bytes": 9175040,
+          "peak_sampled_rss_bytes": 9175040,
+          "publish_cpu_seconds": 0
+        },
+        "rails_rpc": {
+          "hold_rss_bytes": 101285888,
+          "peak_sampled_rss_bytes": 101285888,
+          "publish_cpu_seconds": 0
+        },
+        "transport": {
+          "hold_rss_bytes": 19922944,
+          "peak_sampled_rss_bytes": 19922944,
+          "publish_cpu_seconds": 0.4
+        },
+        "publisher": {
+          "hold_rss_bytes": 83869696,
+          "peak_sampled_rss_bytes": 84131840,
+          "publish_cpu_seconds": 0.020000000000000018
+        }
+      },
+      "total_hold_rss_bytes": 130383872,
+      "total_publish_cpu_seconds": 0.4,
+      "full_hold_rss_bytes": 214253568,
+      "full_publish_cpu_seconds": 0.42000000000000004,
+      "server_cores": [
+        0,
+        1
+      ],
+      "client_cores": [
+        2,
+        3
+      ],
+      "nofile_required": 3024,
+      "redis_image": "redis@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe",
+      "anycable_image": "anycable/anycable-go@sha256:97157c28dd8aacba3d597db67a162d5a325d4831f7e2bedd2cb38022318375cd"
+    },
+    {
+      "harness": "sharded-v1",
+      "count": 50000,
+      "connections": 50010,
+      "shards": 10,
+      "shard_size": 5000,
+      "rounds": 20,
+      "deliveries": 1000000,
+      "connect_ms": 203198.20776699996,
+      "action_ms": 67322.541004,
+      "action_p50_ms": 0.899585000006482,
+      "action_p99_ms": 296.8243529999163,
+      "publish_ms": 185929.46586800006,
+      "delivery_barrier_ms": 185820.72556200018,
+      "p50_ms": 5150.14223899995,
+      "p95_ms": 8958.864407000015,
+      "p99_ms": 10230.317441000021,
+      "observed_deliveries_per_second": 5378.38365388489,
+      "publisher_rss_kib": 69012,
+      "publisher_cpu_seconds": 0.0161300000000002,
+      "invalid": 0,
+      "duplicates": 0,
+      "closed": 0,
+      "engine": "native",
+      "repeat": 0,
+      "components": {
+        "broker": {
+          "hold_rss_bytes": 9306112,
+          "peak_sampled_rss_bytes": 9306112,
+          "publish_cpu_seconds": 0.9299999999999999
+        },
+        "rails_transport": {
+          "hold_rss_bytes": 1987141632,
+          "peak_sampled_rss_bytes": 2077970432,
+          "publish_cpu_seconds": 186.07999999999998
+        },
+        "publisher": {
+          "hold_rss_bytes": 70057984,
+          "peak_sampled_rss_bytes": 70451200,
+          "publish_cpu_seconds": 0.010000000000000009
+        }
+      },
+      "total_hold_rss_bytes": 1996447744,
+      "total_publish_cpu_seconds": 187.01,
+      "full_hold_rss_bytes": 2066505728,
+      "full_publish_cpu_seconds": 187.01999999999998,
+      "server_cores": [
+        0,
+        1
+      ],
+      "client_cores": [
+        2,
+        3
+      ],
+      "nofile_required": 101024,
+      "redis_image": "redis@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe",
+      "anycable_image": "anycable/anycable-go@sha256:97157c28dd8aacba3d597db67a162d5a325d4831f7e2bedd2cb38022318375cd"
+    },
+    {
+      "harness": "sharded-v1",
+      "count": 50000,
+      "connections": 50010,
+      "shards": 10,
+      "shard_size": 5000,
+      "rounds": 20,
+      "deliveries": 1000000,
+      "connect_ms": 188663.69921400002,
+      "action_ms": 105565.88557599997,
+      "action_p50_ms": 12.545325000071898,
+      "action_p99_ms": 20.30980200006161,
+      "publish_ms": 16534.360795000102,
+      "delivery_barrier_ms": 16401.6895840005,
+      "p50_ms": 426.4057169998996,
+      "p95_ms": 777.3399579999968,
+      "p99_ms": 811.5887170000933,
+      "observed_deliveries_per_second": 60480.1124396895,
+      "publisher_rss_kib": 81408,
+      "publisher_cpu_seconds": 0.025350000000000206,
+      "invalid": 0,
+      "duplicates": 0,
+      "closed": 0,
+      "engine": "anycable",
+      "repeat": 0,
+      "components": {
+        "broker": {
+          "hold_rss_bytes": 9437184,
+          "peak_sampled_rss_bytes": 9437184,
+          "publish_cpu_seconds": 0.08000000000000007
+        },
+        "rails_rpc": {
+          "hold_rss_bytes": 105721856,
+          "peak_sampled_rss_bytes": 105852928,
+          "publish_cpu_seconds": 0
+        },
+        "transport": {
+          "hold_rss_bytes": 1644580864,
+          "peak_sampled_rss_bytes": 1644580864,
+          "publish_cpu_seconds": 32.06999999999999
+        },
+        "publisher": {
+          "hold_rss_bytes": 82817024,
+          "peak_sampled_rss_bytes": 83079168,
+          "publish_cpu_seconds": 0.020000000000000018
+        }
+      },
+      "total_hold_rss_bytes": 1759739904,
+      "total_publish_cpu_seconds": 32.14999999999999,
+      "full_hold_rss_bytes": 1842556928,
+      "full_publish_cpu_seconds": 32.169999999999995,
+      "server_cores": [
+        0,
+        1
+      ],
+      "client_cores": [
+        2,
+        3
+      ],
+      "nofile_required": 101024,
+      "redis_image": "redis@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe",
+      "anycable_image": "anycable/anycable-go@sha256:97157c28dd8aacba3d597db67a162d5a325d4831f7e2bedd2cb38022318375cd"
+    },
+    {
+      "harness": "sharded-v1",
+      "count": 50000,
+      "connections": 50010,
+      "shards": 10,
+      "shard_size": 5000,
+      "rounds": 20,
+      "deliveries": 1000000,
+      "connect_ms": 167619.05772099993,
+      "action_ms": 96313.26513399999,
+      "action_p50_ms": 10.600542000029236,
+      "action_p99_ms": 13.800377999898046,
+      "publish_ms": 14684.915726999985,
+      "delivery_barrier_ms": 14573.306204999564,
+      "p50_ms": 342.0680949999951,
+      "p95_ms": 682.0057220000308,
+      "p99_ms": 721.7995609999634,
+      "observed_deliveries_per_second": 68097.08809982339,
+      "publisher_rss_kib": 82132,
+      "publisher_cpu_seconds": 0.023593999999999893,
+      "invalid": 0,
+      "duplicates": 0,
+      "closed": 0,
+      "engine": "onecable",
+      "repeat": 0,
+      "components": {
+        "broker": {
+          "hold_rss_bytes": 9437184,
+          "peak_sampled_rss_bytes": 9437184,
+          "publish_cpu_seconds": 0.08000000000000007
+        },
+        "rails_rpc": {
+          "hold_rss_bytes": 106033152,
+          "peak_sampled_rss_bytes": 106033152,
+          "publish_cpu_seconds": 0.010000000000019327
+        },
+        "transport": {
+          "hold_rss_bytes": 685654016,
+          "peak_sampled_rss_bytes": 685654016,
+          "publish_cpu_seconds": 28.280000000000015
+        },
+        "publisher": {
+          "hold_rss_bytes": 83746816,
+          "peak_sampled_rss_bytes": 83877888,
+          "publish_cpu_seconds": 0.029999999999999805
+        }
+      },
+      "total_hold_rss_bytes": 801124352,
+      "total_publish_cpu_seconds": 28.370000000000033,
+      "full_hold_rss_bytes": 884871168,
+      "full_publish_cpu_seconds": 28.400000000000034,
+      "server_cores": [
+        0,
+        1
+      ],
+      "client_cores": [
+        2,
+        3
+      ],
+      "nofile_required": 101024,
+      "redis_image": "redis@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe",
+      "anycable_image": "anycable/anycable-go@sha256:97157c28dd8aacba3d597db67a162d5a325d4831f7e2bedd2cb38022318375cd"
+    }
+  ]
+}

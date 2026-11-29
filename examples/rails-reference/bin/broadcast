@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+export RAILS_ENV=test
+export REFERENCE_SECRET_KEY_BASE="${REFERENCE_SECRET_KEY_BASE:-$(ruby -rsecurerandom -e 'puts SecureRandom.hex(64)')}"
+export REFERENCE_EVENTS_PATH="${REFERENCE_EVENTS_PATH:-$PWD/tmp/reference-events.jsonl}"
+export ANYCABLE_BROADCAST_ADAPTER=redis
+exec bundle exec ruby -r ./config/environment -e 'ActionCable.server.broadcast(ARGV.fetch(0), JSON.parse(ARGV.fetch(1)))' "$@"

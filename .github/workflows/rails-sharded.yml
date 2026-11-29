@@ -1,0 +1,82 @@
+name: Rails sharded capacity
+
+on:
+  workflow_dispatch:
+    inputs:
+      count:
+        description: Capacity connections (50000 or 100000)
+        type: choice
+        options: ['50000', '100000']
+        default: '100000'
+  pull_request:
+    paths:
+      - '.github/workflows/rails-sharded.yml'
+      - 'lab/rails-shard-worker.mjs'
+      - 'lab/rails-sharded-workload.mjs'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rails-sharded-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  rails-sharded:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.pull_request.labels.*.name, 'rails-benchmark-sharded')
+    runs-on: ubuntu-22.04
+    timeout-minutes: 90
+    env:
+      RAILS_BENCH_REDIS_IMAGE: redis@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
+      RAILS_BENCH_ANYCABLE_IMAGE: anycable/anycable-go@sha256:97157c28dd8aacba3d597db67a162d5a325d4831f7e2bedd2cb38022318375cd
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '3.3.6'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.16.0'
+      - name: Record runner resources
+        run: |
+          uname -a
+          lscpu
+          free -m
+          ulimit -Sn
+          ulimit -Hn
+      - name: Prepare isolated benchmark client dependency
+        run: |
+          npm install --prefix "$RUNNER_TEMP/rails-client" --ignore-scripts --no-audit --no-fund --save-exact ws@8.18.3
+          echo "RAILS_BENCH_WS_MODULE=$RUNNER_TEMP/rails-client/node_modules/ws" >> "$GITHUB_ENV"
+          node --check lab/rails-shard-worker.mjs
+          node --check lab/rails-sharded-workload.mjs
+          python3 -m py_compile lab/rails-comparison.py
+      - name: Install protobuf compiler
+        run: sudo apt-get update && sudo apt-get install -y protobuf-compiler
+      - name: Install locked Rails fixture
+        working-directory: examples/rails-reference
+        run: BUNDLE_FROZEN=true bundle install
+      - name: Prepare release engine and exact comparison images
+        run: |
+          cargo build --release --locked --manifest-path crates/onecable-grpc/Cargo.toml
+          docker pull "$RAILS_BENCH_REDIS_IMAGE"
+          docker pull "$RAILS_BENCH_ANYCABLE_IMAGE"
+          docker image inspect "$RAILS_BENCH_REDIS_IMAGE" "$RAILS_BENCH_ANYCABLE_IMAGE" --format '{{.RepoDigests}}'
+      - name: Validate two-shard workload at known 1k scale
+        run: python3 lab/rails-comparison.py --counts 1000 --rounds 20 --hold 6 --repeats 1 --shard-size 500
+      - name: Run authenticated sharded capacity probe
+        env:
+          BENCH_COUNT: ${{ inputs.count || '100000' }}
+        run: |
+          case "$BENCH_COUNT" in 50000|100000) ;; *) exit 1 ;; esac
+          sudo prlimit --pid "$$" --nofile=262144:262144
+          ulimit -Sn
+          ulimit -Hn
+          python3 lab/rails-comparison.py --counts "$BENCH_COUNT" --rounds 20 --hold 6 --repeats 1 --shard-size 5000
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: real-rails-comparison-sharded
+          path: benchmark-results/rails/
+          if-no-files-found: warn

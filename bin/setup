@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT="$(cd -- "$(dirname -- "$0")/.." && pwd)"
+cd "$ROOT"
+export PATH="${CARGO_HOME:-$HOME/.cargo}/bin:$PATH"
+
+echo "==> Checking native build tools"
+if ! command -v cc >/dev/null 2>&1 || { [[ "$(uname -s)" == Darwin ]] && ! xcode-select -p >/dev/null 2>&1; }; then
+  case "$(uname -s)" in
+    Darwin) echo "Install Xcode Command Line Tools: xcode-select --install" ;;
+    Linux) echo "Install a C compiler/linker (e.g. sudo apt-get install build-essential on Debian/Ubuntu)." ;;
+    *) echo "Install a C compiler/linker for your platform." ;;
+  esac
+  exit 1
+fi
+
+echo "==> Checking Rust toolchain"
+if ! command -v rustup >/dev/null 2>&1 && { ! command -v cargo >/dev/null 2>&1 || ! command -v rustc >/dev/null 2>&1 || ! cargo --version >/dev/null 2>&1 || ! rustc --version >/dev/null 2>&1; }; then
+  command -v curl >/dev/null 2>&1 || { echo "Install curl and rerun bin/setup." >&2; exit 1; }
+  installer="$(mktemp)"
+  trap 'rm -f -- "$installer"' EXIT
+  echo "Installing Rust via the official rustup installer (user-local)."
+  curl --proto "=https" --tlsv1.2 --fail --silent --show-error --location https://sh.rustup.rs -o "$installer"
+  sh "$installer" -y --profile minimal --default-toolchain stable --no-modify-path
+  rm -f -- "$installer"
+  trap - EXIT
+fi
+
+if command -v rustup >/dev/null 2>&1; then
+  if ! rustup run stable rustc --version >/dev/null 2>&1; then
+    rustup toolchain install stable --profile minimal
+  fi
+  cargo_cmd=(rustup run stable cargo)
+  rustup run stable rustc --version
+else
+  cargo_cmd=(cargo)
+  rustc --version
+fi
+"${cargo_cmd[@]}" --version
+
+echo "==> Resolving project dependencies"
+if [[ ! -f Cargo.lock ]]; then
+  "${cargo_cmd[@]}" generate-lockfile
+fi
+"${cargo_cmd[@]}" fetch --locked
+
+echo "==> Building Onecable"
+"${cargo_cmd[@]}" build --locked
+
+echo "Setup complete. Run bin/run or ONECABLE_PORT=8081 bin/run."

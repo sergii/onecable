@@ -1,0 +1,62 @@
+name: Rails 10k benchmark
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/rails-10k.yml'
+      - 'lab/rails-comparison.py'
+      - 'lab/rails-workload.mjs'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rails-10k-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  rails-10k:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.pull_request.labels.*.name, 'rails-benchmark-10k')
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    env:
+      RAILS_BENCH_REDIS_IMAGE: redis@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
+      RAILS_BENCH_ANYCABLE_IMAGE: anycable/anycable-go@sha256:97157c28dd8aacba3d597db67a162d5a325d4831f7e2bedd2cb38022318375cd
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '3.3.6'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.16.0'
+      - name: Record runner resources
+        run: |
+          uname -a
+          lscpu
+          free -m
+          ulimit -Sn
+          ulimit -Hn
+      - name: Install protobuf compiler
+        run: sudo apt-get update && sudo apt-get install -y protobuf-compiler
+      - name: Install locked Rails fixture
+        working-directory: examples/rails-reference
+        run: BUNDLE_FROZEN=true bundle install
+      - name: Prepare release engine and exact comparison images
+        run: |
+          cargo build --release --locked --manifest-path crates/onecable-grpc/Cargo.toml
+          docker pull "$RAILS_BENCH_REDIS_IMAGE"
+          docker pull "$RAILS_BENCH_ANYCABLE_IMAGE"
+          docker image inspect "$RAILS_BENCH_REDIS_IMAGE" "$RAILS_BENCH_ANYCABLE_IMAGE" --format '{{.RepoDigests}}'
+      - name: Three-engine 10k authenticated Rails comparison
+        run: python3 lab/rails-comparison.py --counts 10000 --rounds 20 --hold 6 --repeats 3
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: real-rails-comparison-10k
+          path: benchmark-results/rails/
+          if-no-files-found: warn
+
+# Repeat the unchanged 10k comparison after G1 resource protection changes.
