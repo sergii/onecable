@@ -58,3 +58,5 @@ jobs:
           name: real-rails-comparison-10k
           path: benchmark-results/rails/
           if-no-files-found: warn
+
+# Repeat the unchanged 10k comparison after G1 resource protection changes.
