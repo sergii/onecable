@@ -9,6 +9,8 @@ type Client = WebSocketStream<MaybeTlsStream<tokio::net::TcpStream>>;
 struct Fake {
     disconnects: AtomicUsize,
     connects: AtomicUsize,
+    auth_stalled: tokio::sync::Notify,
+    auth_release: tokio::sync::Notify,
     stalled: tokio::sync::Notify,
     release: tokio::sync::Notify,
 }
@@ -16,7 +18,12 @@ impl Backend for Fake {
     fn connect(&self, req: ConnectRequest) -> BackendFuture<'_, ConnectResponse> {
         Box::pin(async move {
             self.connects.fetch_add(1, Ordering::SeqCst);
-            let allowed = req.environment.headers.get("x-reference-token").is_some_and(|v| v == "alice");
+            let token = req.environment.headers.get("x-reference-token");
+            if token.is_some_and(|v| v == "stall") {
+                self.auth_stalled.notify_one();
+                self.auth_release.notified().await;
+            }
+            let allowed = token.is_some_and(|v| v == "alice" || v == "stall");
             Ok(ConnectResponse {
                 status: if allowed { Status::Success } else { Status::Rejected },
                 identifiers: "alice".into(),
@@ -60,10 +67,13 @@ async fn start() -> (String, authenticated::Publisher, Arc<Fake>, tokio::task::J
     start_with_limit(100_000).await
 }
 async fn start_with_limit(limit: usize) -> (String, authenticated::Publisher, Arc<Fake>, tokio::task::JoinHandle<()>) {
+    start_with_limits(limit, 128).await
+}
+async fn start_with_limits(limit: usize, auth_limit: usize) -> (String, authenticated::Publisher, Arc<Fake>, tokio::task::JoinHandle<()>) {
     let backend = Arc::new(Fake::default());
-    let (app, publisher) = authenticated::app_with_connection_limit(backend.clone(), AuthConfig {
+    let (app, publisher) = authenticated::app_with_limits(backend.clone(), AuthConfig {
         cable_url:"http://localhost/cable".into(), allowed_origin:"http://localhost".into(), allow_missing_origin:false,
-    }, limit);
+    }, limit, auth_limit);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("ws://{}/cable", listener.local_addr().unwrap());
     let task = tokio::spawn(async move { axum::serve(listener, app).await.unwrap(); });
@@ -269,5 +279,50 @@ async fn concurrent_admission_never_exceeds_limit() {
     assert_eq!(backend.connects.load(Ordering::SeqCst), 2);
     assert_eq!(publisher.failure_count(DisconnectReason::AdmissionRejected), 6);
     drop(admitted);
+    task.abort();
+}
+
+#[tokio::test]
+async fn pending_authentication_is_bounded_and_existing_session_survives() {
+    let (url, publisher, backend, task) = start_with_limits(4, 1).await;
+    let mut healthy = connect(&url, "alice", "http://localhost").await.unwrap();
+    assert_eq!(recv(&mut healthy).await["type"], "welcome");
+    send(&mut healthy, json!({"command":"subscribe","identifier":"healthy"})).await;
+    assert_eq!(recv(&mut healthy).await["type"], "confirm_subscription");
+    let mut stalled = connect(&url, "stall", "http://localhost").await.unwrap();
+    tokio::time::timeout(Duration::from_secs(2), backend.auth_stalled.notified()).await.unwrap();
+    let rejected = connect(&url, "alice", "http://localhost").await;
+    assert!(matches!(rejected, Err(tokio_tungstenite::tungstenite::Error::Http(response)) if response.status().as_u16() == 503));
+    assert_eq!(backend.connects.load(Ordering::SeqCst), 2);
+    assert_eq!(publisher.failure_count(DisconnectReason::AuthenticationAdmissionRejected), 1);
+    assert_eq!(publisher.failure_count(DisconnectReason::AdmissionRejected), 0);
+    assert_eq!(publisher.publish("isolation:healthy".into(), json!({"ok":true})).unwrap(), 1);
+    assert_eq!(recv(&mut healthy).await, json!({"identifier":"healthy","message":{"ok":true}}));
+    backend.auth_release.notify_one();
+    assert_eq!(recv(&mut stalled).await["type"], "welcome");
+    let mut next = connect(&url, "alice", "http://localhost").await.unwrap();
+    assert_eq!(recv(&mut next).await["type"], "welcome");
+    assert_eq!(backend.connects.load(Ordering::SeqCst), 3);
+    drop((healthy, stalled, next));
+    task.abort();
+}
+
+#[tokio::test]
+async fn pending_authentication_capacity_recovers_after_timeout() {
+    let (url, publisher, backend, task) = start_with_limits(3, 1).await;
+    let mut stalled = connect(&url, "stall", "http://localhost").await.unwrap();
+    tokio::time::timeout(Duration::from_secs(2), backend.auth_stalled.notified()).await.unwrap();
+    let rejected = connect(&url, "alice", "http://localhost").await;
+    assert!(matches!(rejected, Err(tokio_tungstenite::tungstenite::Error::Http(response)) if response.status().as_u16() == 503));
+    let frame = tokio::time::timeout(Duration::from_secs(7), stalled.next()).await.unwrap().unwrap().unwrap();
+    let Message::Text(raw) = frame else { panic!("expected disconnect frame"); };
+    let value: Value = serde_json::from_str(&raw).unwrap();
+    assert_eq!(value["type"], "disconnect");
+    assert_eq!(value["reason"], "server_restart");
+    let mut next = connect(&url, "alice", "http://localhost").await.unwrap();
+    assert_eq!(recv(&mut next).await["type"], "welcome");
+    assert_eq!(backend.connects.load(Ordering::SeqCst), 2);
+    assert_eq!(publisher.failure_count(DisconnectReason::AuthenticationAdmissionRejected), 1);
+    drop((stalled, next));
     task.abort();
 }
