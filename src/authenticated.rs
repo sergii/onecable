@@ -100,14 +100,14 @@ pub fn app(backend: Arc<dyn Backend>, config: AuthConfig) -> (Router, Publisher)
 }
 
 /// Validate resource configuration before constructing the authenticated router.
-/// Routing and session limits will be wired separately.
+/// Session limits will be wired separately.
 pub fn app_with_resources(
     backend: Arc<dyn Backend>,
     config: AuthConfig,
     limits: crate::config::ResourceLimits,
 ) -> Result<(Router, Publisher), String> {
     limits.validate()?;
-    Ok(app_with_limits(backend, config, limits.max_connections, limits.max_pending_auth))
+    Ok(build_app(backend, config, limits))
 }
 
 pub fn app_with_connection_limit(backend: Arc<dyn Backend>, config: AuthConfig, limit: usize) -> (Router, Publisher) {
@@ -115,9 +115,13 @@ pub fn app_with_connection_limit(backend: Arc<dyn Backend>, config: AuthConfig, 
 }
 
 pub fn app_with_limits(backend: Arc<dyn Backend>, config: AuthConfig, limit: usize, pending_auth_limit: usize) -> (Router, Publisher) {
-    let admission = Arc::new(tokio::sync::Semaphore::new(limit));
-    let pending_auth = Arc::new(tokio::sync::Semaphore::new(pending_auth_limit));
-    let events = Bus::new(RoutingMode::Indexed);
+    build_app(backend, config, crate::config::ResourceLimits { max_connections: limit, max_pending_auth: pending_auth_limit, ..Default::default() })
+}
+
+fn build_app(backend: Arc<dyn Backend>, config: AuthConfig, limits: crate::config::ResourceLimits) -> (Router, Publisher) {
+    let admission = Arc::new(tokio::sync::Semaphore::new(limits.max_connections));
+    let pending_auth = Arc::new(tokio::sync::Semaphore::new(limits.max_pending_auth));
+    let events = Bus::with_resources(RoutingMode::Indexed, limits);
     let diagnostics = Arc::new(Diagnostics::default());
     let publisher = Publisher { events: events.clone(), diagnostics: diagnostics.clone() };
     let router = Router::new()
